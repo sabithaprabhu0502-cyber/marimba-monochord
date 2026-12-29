@@ -316,6 +316,8 @@
     stringIdx: 0,
     targetIdx: 0,
     completedCount: 0,
+    introAccuracies: [],
+    introCompletedShown: false,
     matched: false,
     celebrateTimer: 0,
     introBannerTimer: 0,
@@ -689,6 +691,8 @@
     ratioChallenge.targetIdx = 0;
     ratioChallenge.stringIdx = TARGET_RATIOS[0].stringIdx;
     ratioChallenge.completedCount = 0;
+    ratioChallenge.introAccuracies = [];
+    ratioChallenge.introCompletedShown = false;
     ratioChallenge.matched = false;
     ratioChallenge.celebrateTimer = 0;
     ratioChallenge.introBannerTimer = 2.6;
@@ -704,6 +708,7 @@
     gameState = 'playing';
     titleOverlay.classList.add('hidden');
     gameoverOverlay.classList.add('hidden');
+    document.getElementById('intro-complete-overlay').classList.add('hidden');
     hudEl.classList.remove('hidden');
     if (gameMode === 'performance') {
       spawnTargetNote();
@@ -714,6 +719,7 @@
     gameState = 'title';
     hudEl.classList.add('hidden');
     gameoverOverlay.classList.add('hidden');
+    document.getElementById('intro-complete-overlay').classList.add('hidden');
     instructionsView.classList.add('hidden');
     startMainView.classList.remove('hidden');
     titleOverlay.classList.remove('hidden');
@@ -932,6 +938,16 @@
   });
   document.getElementById('btn-menu').addEventListener('click', showStartScreen);
   document.getElementById('btn-gameover-menu').addEventListener('click', showStartScreen);
+  document.getElementById('btn-intro-continue').addEventListener('click', () => {
+    document.getElementById('intro-complete-overlay').classList.add('hidden');
+    ratioChallenge.targetIdx = (ratioChallenge.targetIdx + 1) % TARGET_RATIOS.length;
+    const nextTarget = TARGET_RATIOS[ratioChallenge.targetIdx];
+    ratioChallenge.stringIdx = nextTarget.stringIdx;
+    activeBridgeIdx = nextTarget.stringIdx;
+    ratioChallenge.introBannerTimer = 2.4;
+    gameState = 'playing';
+    sound.playMarimba(SCALE[5].freq, 0.8);
+  });
 
   btnModeToggle.addEventListener('click', () => {
     startGame(gameMode === 'performance' ? 'jam' : 'performance');
@@ -1050,8 +1066,11 @@
 
       if (check.isExact && !ratioChallenge.matched) {
         ratioChallenge.matched = true;
-        ratioChallenge.celebrateTimer = 1.6;
+        ratioChallenge.celebrateTimer = 1.4;
         ratioChallenge.completedCount++;
+        if (ratioChallenge.completedCount <= 3) {
+          ratioChallenge.introAccuracies.push(check.accuracy);
+        }
         const bx = activeStr.x1 + activeStr.bridgeT * (activeStr.x2 - activeStr.x1);
         sound.playMarimbaArpeggio(getHorizontalStringFreq(activeStr), 1.0);
         spawnRing(bx, activeStr.y, '#38d399', 110);
@@ -1071,6 +1090,18 @@
         ratioChallenge.celebrateTimer -= dt;
         if (ratioChallenge.celebrateTimer <= 0) {
           ratioChallenge.matched = false;
+          if (ratioChallenge.completedCount === 3 && !ratioChallenge.introCompletedShown) {
+            ratioChallenge.introCompletedShown = true;
+            const accList = ratioChallenge.introAccuracies;
+            const avgAcc = accList.length
+              ? Math.round(accList.reduce((a, b) => a + b, 0) / accList.length)
+              : 100;
+            document.getElementById('intro-final-score').textContent = score.toLocaleString();
+            document.getElementById('intro-final-accuracy').textContent = `${avgAcc}%`;
+            document.getElementById('intro-complete-overlay').classList.remove('hidden');
+            gameState = 'intro_complete';
+            return;
+          }
           ratioChallenge.targetIdx = (ratioChallenge.targetIdx + 1) % TARGET_RATIOS.length;
           const nextTarget = TARGET_RATIOS[ratioChallenge.targetIdx];
           ratioChallenge.stringIdx = nextTarget.stringIdx;
