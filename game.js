@@ -406,10 +406,36 @@
     size: i % 4 === 0 ? 28 : 21
   }));
 
-  // Moving Acoustic Dampeners that travel across the playing area and interfere with string adjustment
+  // Moving Acoustic Dampeners with staggered off-beat activation/deactivation intervals
   const acousticDampeners = [
-    { x: 260, y: 205, baseY: 205, vx: 115, r: 20, phase: 0, stunTimer: 0, interfering: false },
-    { x: 960, y: 275, baseY: 240, vx: -105, r: 20, phase: 2.1, stunTimer: 0, interfering: false }
+    {
+      x: 260,
+      y: 205,
+      baseY: 205,
+      vx: 115,
+      r: 20,
+      phase: 0,
+      stunTimer: 0,
+      interfering: false,
+      isActive: true,
+      activeDuration: 2.2,
+      inactiveDuration: 1.5,
+      cycleTimer: 1.4
+    },
+    {
+      x: 960,
+      y: 275,
+      baseY: 240,
+      vx: -105,
+      r: 20,
+      phase: 2.1,
+      stunTimer: 0,
+      interfering: false,
+      isActive: false,
+      activeDuration: 1.8,
+      inactiveDuration: 2.1,
+      cycleTimer: 1.1
+    }
   ];
 
   // =========================================================================
@@ -1134,33 +1160,44 @@
       }
     }
 
-      timpani.dip *= Math.exp(-9 * dt);
-      timpani.glow = Math.max(0, timpani.glow - dt * 2.4);
+    timpani.dip *= Math.exp(-9 * dt);
+    timpani.glow = Math.max(0, timpani.glow - dt * 2.4);
 
-      // Coloured charged monochord nodes update & collision resolution
-      for (const node of monochordNodes) {
-        node.pulse = Math.max(0, node.pulse - dt * 2.0);
-        node.hitCooldown = Math.max(0, node.hitCooldown - dt);
-      }
-      resolveMonochordCollisions();
+    // Coloured charged monochord nodes update & collision resolution
+    for (const node of monochordNodes) {
+      node.pulse = Math.max(0, node.pulse - dt * 2.0);
+      node.hitCooldown = Math.max(0, node.hitCooldown - dt);
+    }
+    resolveMonochordCollisions();
 
-      // Moving Acoustic Dampeners: travel across stage, dampen strings & interfere with bridge adjustment
-      for (const hStr of horizontalStrings) hStr.dampened = false;
-      for (const d of acousticDampeners) {
-        d.stunTimer = Math.max(0, d.stunTimer - dt);
-        d.x += d.vx * (d.stunTimer > 0 ? 0.35 : 1) * dt;
-        d.y = d.baseY + Math.sin(time * 1.4 + d.phase) * 72;
+    // Moving Acoustic Dampeners: off-beat timing activation/deactivation + interference
+    for (const hStr of horizontalStrings) hStr.dampened = false;
+    for (const d of acousticDampeners) {
+      d.stunTimer = Math.max(0, d.stunTimer - dt);
 
-        if (d.x < 140) {
-          d.x = 140;
-          d.vx = Math.abs(d.vx);
-        } else if (d.x > VW - 140) {
-          d.x = VW - 140;
-          d.vx = -Math.abs(d.vx);
+      // Off-beat cycle toggle between active and inactive intervals
+      d.cycleTimer -= dt;
+      if (d.cycleTimer <= 0) {
+        d.isActive = !d.isActive;
+        d.cycleTimer = d.isActive ? d.activeDuration : d.inactiveDuration;
+        if (gameState === 'playing') {
+          spawnRing(d.x, d.y, d.isActive ? '#f43f5e' : '#64748b', 46);
         }
+      }
 
-        d.interfering = false;
-        if (d.stunTimer <= 0 && gameState === 'playing') {
+      d.x += d.vx * (d.stunTimer > 0 ? 0.35 : 1) * dt;
+      d.y = d.baseY + Math.sin(time * 1.4 + d.phase) * 72;
+
+      if (d.x < 140) {
+        d.x = 140;
+        d.vx = Math.abs(d.vx);
+      } else if (d.x > VW - 140) {
+        d.x = VW - 140;
+        d.vx = -Math.abs(d.vx);
+      }
+
+      d.interfering = false;
+        if (d.isActive && d.stunTimer <= 0 && gameState === 'playing') {
           for (const hStr of horizontalStrings) {
             if (Math.abs(d.y - hStr.y) < d.r + 16 && d.x >= hStr.x1 && d.x <= hStr.x2) {
               d.interfering = true;
@@ -2145,93 +2182,103 @@
     function drawAcousticDampeners() {
       for (const d of acousticDampeners) {
         ctx.save();
-        ctx.globalAlpha = d.stunTimer > 0 ? 0.42 : 0.94;
+        const isInactive = !d.isActive || d.stunTimer > 0;
+        ctx.globalAlpha = d.stunTimer > 0 ? 0.38 : d.isActive ? 0.94 : 0.38;
 
-        // Interference shockwave ring when muffling a string or bridge
-        if (d.interfering && d.stunTimer <= 0) {
-          const pulseR = d.r + 8 + Math.sin(time * 16) * 4;
-          ctx.strokeStyle = '#f43f5e';
-          ctx.lineWidth = 2;
+          // Off-beat activation/deactivation countdown arc
+          const maxDur = d.isActive ? d.activeDuration : d.inactiveDuration;
+          const pct = Math.max(0, Math.min(1, d.cycleTimer / maxDur));
           ctx.beginPath();
-          ctx.arc(d.x, d.y, pulseR, 0, Math.PI * 2);
+          ctx.arc(d.x, d.y, d.r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+          ctx.strokeStyle = d.isActive ? '#fb7185' : '#64748b';
+          ctx.lineWidth = 2.5;
           ctx.stroke();
+
+          // Interference shockwave ring when active & muffling a string or bridge
+          if (d.interfering && !isInactive) {
+            const pulseR = d.r + 10 + Math.sin(time * 16) * 4;
+            ctx.strokeStyle = '#f43f5e';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(d.x, d.y, pulseR, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // Felt-muffler acoustic pod body
+          ctx.shadowColor = d.interfering && !isInactive ? '#f43f5e' : d.isActive ? '#8b5cf6' : '#475569';
+          ctx.shadowBlur = d.interfering ? 18 : d.isActive ? 10 : 4;
+          const grad = ctx.createRadialGradient(d.x - 4, d.y - 4, 2, d.x, d.y, d.r);
+          grad.addColorStop(0, d.isActive ? '#4c3a6e' : '#334155');
+          grad.addColorStop(0.7, '#221538');
+          grad.addColorStop(1, '#120a20');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = d.interfering ? '#fb7185' : d.isActive ? '#a78bfa' : '#64748b';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+
+          // Mute / rest icon
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = d.interfering ? '#fda4af' : d.isActive ? '#ddd6fe' : '#94a3b8';
+          ctx.font = '700 13px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(d.stunTimer > 0 ? '✕' : d.isActive ? '🔇' : 'REST', d.x, d.y + 0.5);
+
+            if (d.interfering && !isInactive) {
+              ctx.fillStyle = '#fda4af';
+              ctx.font = '800 9.5px "Segoe UI", sans-serif';
+              ctx.fillText('DAMPENING', d.x, d.y - d.r - 10);
+            }
+            ctx.restore();
+          }
         }
 
-        // Felt-muffler acoustic pod body
-        ctx.shadowColor = d.interfering ? '#f43f5e' : '#8b5cf6';
-        ctx.shadowBlur = d.interfering ? 18 : 10;
-        const grad = ctx.createRadialGradient(d.x - 4, d.y - 4, 2, d.x, d.y, d.r);
-        grad.addColorStop(0, '#4c3a6e');
-        grad.addColorStop(0.7, '#221538');
-        grad.addColorStop(1, '#120a20');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-        ctx.fill();
+        function render() {
+          ctx.save();
+          ctx.fillStyle = '#0d0816';
+          ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
 
-        ctx.strokeStyle = d.interfering ? '#fb7185' : '#a78bfa';
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
+          const sx = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
+          const sy = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
+          ctx.translate(offsetX + sx, offsetY + sy);
+          ctx.scale(scale, scale);
 
-        // Mute / dampener icon
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = d.interfering ? '#fda4af' : '#ddd6fe';
-        ctx.font = '700 14px "Segoe UI", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(d.stunTimer > 0 ? '✕' : '🔇', d.x, d.y + 0.5);
+          // Clip to virtual 1280x720 amphitheater stage
+          ctx.beginPath();
+          ctx.rect(0, 0, VW, VH);
+          ctx.clip();
 
-        if (d.interfering && d.stunTimer <= 0) {
-          ctx.fillStyle = '#fda4af';
-          ctx.font = '800 9.5px "Segoe UI", sans-serif';
-          ctx.fillText('DAMPENING', d.x, d.y - d.r - 8);
+          drawAmphitheaterBackground();
+          drawMonochordStrings();
+          drawHorizontalMonochordStrings();
+          drawMonochordNodes();
+          drawTimpaniFloor();
+          drawWoodenPlatforms();
+          if (gameState === 'playing') {
+            drawTargetNotes();
+            drawAcousticDampeners();
+            drawPlayer();
+            drawRatioCalculatorPanel();
+          }
+          drawFX();
+
+          ctx.restore();
         }
-        ctx.restore();
-      }
-    }
 
-    function render() {
-      ctx.save();
-      ctx.fillStyle = '#0d0816';
-      ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
-
-      const sx = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
-      const sy = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
-      ctx.translate(offsetX + sx, offsetY + sy);
-      ctx.scale(scale, scale);
-
-      // Clip to virtual 1280x720 amphitheater stage
-      ctx.beginPath();
-      ctx.rect(0, 0, VW, VH);
-      ctx.clip();
-
-      drawAmphitheaterBackground();
-      drawMonochordStrings();
-      drawHorizontalMonochordStrings();
-      drawMonochordNodes();
-      drawTimpaniFloor();
-      drawWoodenPlatforms();
-      if (gameState === 'playing') {
-        drawTargetNotes();
-        drawAcousticDampeners();
-        drawPlayer();
-        drawRatioCalculatorPanel();
-      }
-      drawFX();
-
-      ctx.restore();
-    }
-
-    // =========================================================================
-    // 8. MAIN RAF LOOP
-    // =========================================================================
-    let lastTime = performance.now();
-    function loop(now) {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
-      update(dt);
-      render();
-      requestAnimationFrame(loop);
-    }
-    requestAnimationFrame(loop);
-  }) ();
+        // =========================================================================
+        // 8. MAIN RAF LOOP
+        // =========================================================================
+        let lastTime = performance.now();
+        function loop(now) {
+          const dt = Math.min(0.05, (now - lastTime) / 1000);
+          lastTime = now;
+          update(dt);
+          render();
+          requestAnimationFrame(loop);
+        }
+        requestAnimationFrame(loop);
+      }) ();
