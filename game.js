@@ -217,6 +217,11 @@
   };
   let jumpBuffer = 0;
 
+  const NODE_RADIUS = 14;
+  const BRIDGE_HALF_W = 12;
+  const RAIL_ENDPOINT_PAD = 24;
+  let draggedNode = null;
+
   // Two coloured charged nodes on the monochord with unique charge identities
   const monochordNodes = [
     {
@@ -227,7 +232,8 @@
       glowColor: 'rgba(255, 89, 94, 0.55)',
       stringIdx: 0,
       t: 0.32,
-      pulse: 0
+      pulse: 0,
+      hitCooldown: 0
     },
     {
       id: 'neg',
@@ -237,7 +243,8 @@
       glowColor: 'rgba(56, 189, 248, 0.55)',
       stringIdx: 1,
       t: 0.68,
-      pulse: 0
+      pulse: 0,
+      hitCooldown: 0
     }
   ];
 
@@ -503,6 +510,112 @@
     };
   }
 
+  function canNodeOccupyRail(node, targetRailIdx) {
+    return !monochordNodes.some(
+      (other) => other !== node && other.stringIdx === targetRailIdx && other.charge === node.charge
+    );
+  }
+
+  function assignNodeToRail(node, targetRailIdx) {
+    if (node.stringIdx === targetRailIdx) return true;
+    if (!canNodeOccupyRail(node, targetRailIdx)) {
+      node.pulse = 1;
+      const curRail = horizontalStrings[node.stringIdx];
+      const nx = curRail.x1 + node.t * (curRail.x2 - curRail.x1);
+      spawnFloatingText(nx, curRail.y - 28, 'SAME CHARGE BLOCKED!', '#ff6b6b');
+      spawnRing(nx, curRail.y, '#ff6b6b', 45);
+      return false;
+    }
+    node.stringIdx = targetRailIdx;
+    node.pulse = 1;
+    return true;
+  }
+
+  function resolveMonochordCollisions() {
+    // 1. Node <-> Rail Endpoint collisions
+    for (const node of monochordNodes) {
+      const rail = horizontalStrings[node.stringIdx];
+      if (!rail) continue;
+      const railLen = rail.x2 - rail.x1;
+      const minT = RAIL_ENDPOINT_PAD / railLen;
+      const maxT = 1 - minT;
+      if (node.t < minT) {
+        node.t = minT;
+        node.pulse = Math.max(node.pulse, 0.7);
+      } else if (node.t > maxT) {
+        node.t = maxT;
+        node.pulse = Math.max(node.pulse, 0.7);
+      }
+    }
+
+    // 2. Node <-> Bridge collisions on each rail
+    for (const node of monochordNodes) {
+      const rail = horizontalStrings[node.stringIdx];
+      if (!rail) continue;
+      const railLen = rail.x2 - rail.x1;
+      const nx = rail.x1 + node.t * railLen;
+      const bx = rail.x1 + rail.bridgeT * railLen;
+      const minDist = NODE_RADIUS + BRIDGE_HALF_W + 2;
+      const diff = nx - bx;
+
+      if (Math.abs(diff) < minDist) {
+        const dir = diff >= 0 ? 1 : -1;
+        const pushedNodeX = bx + dir * minDist;
+        const minX = rail.x1 + RAIL_ENDPOINT_PAD;
+        const maxX = rail.x2 - RAIL_ENDPOINT_PAD;
+
+        if (pushedNodeX >= minX && pushedNodeX <= maxX) {
+          node.t = (pushedNodeX - rail.x1) / railLen;
+        } else {
+          // Node is pinned against rail endpoint; push bridge back so neither overlaps
+          const clampedNodeX = Math.max(minX, Math.min(maxX, pushedNodeX));
+          node.t = (clampedNodeX - rail.x1) / railLen;
+          const clampedBridgeX = clampedNodeX - dir * minDist;
+          rail.bridgeT = Math.max(0.15, Math.min(0.85, (clampedBridgeX - rail.x1) / railLen));
+          syncStringSections(rail);
+        }
+
+        node.pulse = 1;
+        rail.bridgeGlow = 1;
+        if (node.hitCooldown <= 0) {
+          node.hitCooldown = 0.22;
+          spawnRing(bx, rail.y, node.color, 48);
+          sound.playString(getHorizontalStringFreq(rail), 0.4);
+        }
+      }
+    }
+
+    // 3. Node <-> Node collisions (when opposite-charge nodes share a rail)
+    for (let i = 0; i < monochordNodes.length; i++) {
+      for (let j = i + 1; j < monochordNodes.length; j++) {
+        const a = monochordNodes[i];
+        const b = monochordNodes[j];
+        if (a.stringIdx !== b.stringIdx) continue;
+        const rail = horizontalStrings[a.stringIdx];
+        const railLen = rail.x2 - rail.x1;
+        const ax = rail.x1 + a.t * railLen;
+        const bx = rail.x1 + b.t * railLen;
+        const minDist = NODE_RADIUS * 2 + 6;
+        const diff = bx - ax;
+
+        if (Math.abs(diff) < minDist) {
+          const dir = diff >= 0 ? 1 : -1;
+          const overlap = (minDist - Math.abs(diff)) / 2;
+          const minT = RAIL_ENDPOINT_PAD / railLen;
+          const maxT = 1 - minT;
+          a.t = Math.max(minT, Math.min(maxT, a.t - (dir * overlap) / railLen));
+          b.t = Math.max(minT, Math.min(maxT, b.t + (dir * overlap) / railLen));
+          a.pulse = 1;
+          b.pulse = 1;
+          if (a.hitCooldown <= 0) {
+            a.hitCooldown = 0.25;
+            spawnRing((ax + bx) / 2, rail.y, '#ffd166', 55);
+          }
+        }
+      }
+    }
+  }
+
   function pluckHorizontalString(hStr, hitX = (hStr.x1 + hStr.x2) / 2, intensity = 1) {
     if (hStr.cooldown > 0) return;
     const clampedX = Math.max(hStr.x1, Math.min(hStr.x2, hitX));
@@ -647,12 +760,13 @@
       }
     }
 
-    // Check if user clicked a coloured monochord node
+    // Check if user clicked/dragged a coloured monochord node
     for (const node of monochordNodes) {
       const hStr = horizontalStrings[node.stringIdx];
       if (!hStr) continue;
       const nx = hStr.x1 + node.t * (hStr.x2 - hStr.x1);
       if (Math.hypot(pos.x - nx, pos.y - hStr.y) <= 22) {
+        draggedNode = node;
         node.pulse = 1;
         pluckHorizontalString(hStr, nx, 1.15);
         spawnFloatingText(nx, hStr.y - 26, `${node.label}`, node.color);
@@ -691,6 +805,29 @@
       player.squashX = 0.82;
       player.squashY = 1.22;
     }
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!draggedNode || gameState !== 'playing') return;
+    const pos = screenToVirtual(e.clientX, e.clientY);
+
+    // Check if dragged vertically to switch between rails (enforcing same-charge exclusion)
+    for (const rail of horizontalStrings) {
+      if (Math.abs(pos.y - rail.y) < 26 && rail.id !== draggedNode.stringIdx) {
+        assignNodeToRail(draggedNode, rail.id);
+        break;
+      }
+    }
+
+    const curRail = horizontalStrings[draggedNode.stringIdx];
+    if (curRail) {
+      draggedNode.t = (pos.x - curRail.x1) / (curRail.x2 - curRail.x1);
+      resolveMonochordCollisions();
+    }
+  });
+
+  window.addEventListener('pointerup', () => {
+    draggedNode = null;
   });
 
   levelCards.forEach((card, idx) => {
@@ -857,16 +994,12 @@
       timpani.dip *= Math.exp(-9 * dt);
       timpani.glow = Math.max(0, timpani.glow - dt * 2.4);
 
-      // Coloured charged monochord nodes update & bridge proximity resonance
+      // Coloured charged monochord nodes update & collision resolution
       for (const node of monochordNodes) {
         node.pulse = Math.max(0, node.pulse - dt * 2.0);
-        const hStr = horizontalStrings[node.stringIdx];
-        if (hStr && Math.abs(hStr.bridgeT - node.t) < 0.018 && node.pulse < 0.25) {
-          node.pulse = 1;
-          const nx = hStr.x1 + node.t * (hStr.x2 - hStr.x1);
-          spawnRing(nx, hStr.y, node.color, 55);
-        }
+        node.hitCooldown = Math.max(0, node.hitCooldown - dt);
       }
+      resolveMonochordCollisions();
 
       // Visual effects update
       for (let i = rings.length - 1; i >= 0; i--) {
