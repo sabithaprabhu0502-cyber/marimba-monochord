@@ -1,0 +1,1110 @@
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. CANVAS & VIRTUAL COORDINATE SYSTEM (1280 x 720 single-screen)
+  // =========================================================================
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  const VW = 1280;
+  const VH = 720;
+  let scale = 1;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  function resizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+
+    scale = Math.min(w / VW, h / VH);
+    offsetX = (w - VW * scale) / 2;
+    offsetY = (h - VH * scale) / 2;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  function screenToVirtual(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (clientX - rect.left - offsetX) / scale,
+      y: (clientY - rect.top - offsetY) / scale
+    };
+  }
+
+  // =========================================================================
+  // 2. WEB AUDIO SYNTHESIZER (Marimba + Monochord Strings + Timpani)
+  // =========================================================================
+  const SCALE = [
+    { name: 'C4', freq: 261.63, color: '#ff595e' },
+    { name: 'D4', freq: 293.66, color: '#ff924c' },
+    { name: 'E4', freq: 329.63, color: '#ffca3a' },
+    { name: 'G4', freq: 392.00, color: '#8ac926' },
+    { name: 'A4', freq: 440.00, color: '#38d399' },
+    { name: 'C5', freq: 523.25, color: '#4cc9f0' },
+    { name: 'D5', freq: 587.33, color: '#4361ee' },
+    { name: 'E5', freq: 659.25, color: '#9b5de5' },
+    { name: 'G5', freq: 783.99, color: '#f15bb5' }
+  ];
+
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.master = null;
+      this.muted = false;
+    }
+
+    init() {
+      if (this.ctx) {
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+        return;
+      }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      this.ctx = new AudioCtx();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.65;
+      this.master.connect(this.ctx.destination);
+    }
+
+    setMuted(m) {
+      this.muted = m;
+      if (this.master && this.ctx) {
+        this.master.gain.setTargetAtTime(m ? 0 : 0.65, this.ctx.currentTime, 0.02);
+      }
+    }
+
+    playMarimba(freq, intensity = 1) {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+
+      const now = this.ctx.currentTime;
+      const vol = Math.min(1, 0.38 * intensity);
+
+      // Fundamental warm wooden tone
+      const osc1 = this.ctx.createOscillator();
+      const gain1 = this.ctx.createGain();
+      osc1.type = 'sine';
+      osc1.frequency.setValueAtTime(freq, now);
+
+      gain1.gain.setValueAtTime(0.001, now);
+      gain1.gain.linearRampToValueAtTime(vol, now + 0.006);
+      gain1.gain.exponentialRampToValueAtTime(0.0008, now + 0.72);
+
+      osc1.connect(gain1);
+      gain1.connect(this.master);
+      osc1.start(now);
+      osc1.stop(now + 0.75);
+
+      // Classic marimba 4th harmonic overtone (2 octaves up)
+      const osc2 = this.ctx.createOscillator();
+      const gain2 = this.ctx.createGain();
+      osc2.type = 'triangle';
+      osc2.frequency.setValueAtTime(freq * 4, now);
+
+      gain2.gain.setValueAtTime(0.001, now);
+      gain2.gain.linearRampToValueAtTime(vol * 0.28, now + 0.003);
+      gain2.gain.exponentialRampToValueAtTime(0.0005, now + 0.16);
+
+      osc2.connect(gain2);
+      gain2.connect(this.master);
+      osc2.start(now);
+      osc2.stop(now + 0.18);
+    }
+
+    playString(freq, intensity = 0.8) {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(freq * 6, now);
+      filter.frequency.exponentialRampToValueAtTime(freq * 1.4, now + 1.1);
+
+      const vol = Math.min(0.4, 0.16 * intensity);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 1.25);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 1.3);
+    }
+
+    playTimpani() {
+      if (this.muted) return;
+      this.init();
+      if (!this.ctx) return;
+
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(130.81, now); // C3
+      osc.frequency.exponentialRampToValueAtTime(98.0, now + 0.25);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.35, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(now);
+      osc.stop(now + 0.58);
+    }
+  }
+
+  const sound = new SoundEngine();
+
+  // =========================================================================
+  // 3. GAME STATE & ENTITIES
+  // =========================================================================
+  const hudEl = document.getElementById('hud');
+  const titleOverlay = document.getElementById('title-overlay');
+  const gameoverOverlay = document.getElementById('gameover-overlay');
+  const scoreEl = document.getElementById('score-value');
+  const comboEl = document.getElementById('combo-value');
+  const harmonyFillEl = document.getElementById('harmony-fill');
+  const waveLabelEl = document.getElementById('wave-label');
+  const btnModeToggle = document.getElementById('btn-mode-toggle');
+  const btnMute = document.getElementById('btn-mute');
+
+  let gameState = 'title'; // 'title' | 'playing' | 'gameover'
+  let gameMode = 'performance'; // 'performance' | 'jam'
+  let score = 0;
+  let combo = 1;
+  let maxCombo = 1;
+  let notesPlayed = 0;
+  let notesCaught = 0;
+  let harmony = 100;
+  let movement = 1;
+  let time = 0;
+  let spawnTimer = 0;
+  let spotlightHue = 40;
+  let spotlightPulse = 0;
+  let screenShake = 0;
+
+  // Input state
+  const keys = { left: false, right: false, jump: false };
+  let jumpBuffer = 0;
+
+  // Background Monochord Strings (9 resonant strings across the amphitheater)
+  const strings = SCALE.map((note, i) => {
+    const x = 180 + i * 115;
+    return {
+      index: i,
+      x,
+      topY: 88,
+      bottomY: 612,
+      note,
+      amp: 0,
+      phase: i * 0.7,
+      glow: 0,
+      cooldown: 0
+    };
+  });
+
+  // Wooden Marimba Platforms arranged in a playable amphitheater arc
+  const PLATFORM_LAYOUT = [
+    { x: 105, y: 555, w: 145, h: 24, noteIdx: 0 }, // C4
+    { x: 265, y: 475, w: 140, h: 24, noteIdx: 1 }, // D4
+    { x: 430, y: 545, w: 145, h: 24, noteIdx: 2 }, // E4
+    { x: 575, y: 425, w: 140, h: 24, noteIdx: 3 }, // G4
+    { x: 340, y: 345, w: 140, h: 24, noteIdx: 4 }, // A4
+    { x: 760, y: 350, w: 140, h: 24, noteIdx: 5 }, // C5
+    { x: 725, y: 545, w: 145, h: 24, noteIdx: 6 }, // D5
+    { x: 905, y: 470, w: 140, h: 24, noteIdx: 7 }, // E5
+    { x: 1045, y: 555, w: 145, h: 24, noteIdx: 8 } // G5
+  ];
+
+  const platforms = PLATFORM_LAYOUT.map((p, idx) => ({
+    id: idx,
+    x: p.x,
+    baseY: p.y,
+    y: p.y,
+    w: p.w,
+    h: p.h,
+    velY: 0,
+    glow: 0,
+    note: SCALE[p.noteIdx],
+    resonatorLen: 95 - p.noteIdx * 6
+  }));
+
+  // Central Timpani Floor Drumhead (prevents falling out of bounds)
+  const timpani = {
+    x: VW / 2,
+    y: 662,
+    rx: 560,
+    ry: 28,
+    dip: 0,
+    glow: 0
+  };
+
+  // Player (Mallet Spirit)
+  const player = {
+    x: VW / 2,
+    y: 260,
+    vx: 0,
+    vy: 0,
+    r: 18,
+    squashX: 1,
+    squashY: 1,
+    hue: 42,
+    trail: [],
+    lastPlatformId: -1
+  };
+
+  // Collectibles / Target Notes
+  const targetNotes = [];
+  // Visual Particles, Sound Rings, Floating Texts
+  const particles = [];
+  const rings = [];
+  const floatingTexts = [];
+  const ambientMotes = Array.from({ length: 42 }, () => ({
+    x: Math.random() * VW,
+    y: Math.random() * VH,
+    r: 1.2 + Math.random() * 2.2,
+    speedY: -8 - Math.random() * 14,
+    drift: Math.random() * Math.PI * 2,
+    alpha: 0.2 + Math.random() * 0.45
+  }));
+
+  // =========================================================================
+  // 4. FX & INTERACTION HELPERS
+  // =========================================================================
+  function spawnRing(x, y, color, maxR = 95) {
+    rings.push({ x, y, r: 10, maxR, color, alpha: 0.9 });
+  }
+
+  function spawnBurst(x, y, color, count = 14) {
+    const symbols = ['♪', '♫', '✦', '•'];
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+      const spd = 70 + Math.random() * 190;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 40,
+        size: 10 + Math.random() * 8,
+        color,
+        life: 1,
+        decay: 1.1 + Math.random() * 0.8,
+        symbol: i % 3 === 0 ? symbols[i % symbols.length] : null
+      });
+    }
+  }
+
+  function spawnFloatingText(x, y, text, color = '#ffe082') {
+    floatingTexts.push({ x, y, vy: -52, text, color, life: 1 });
+  }
+
+  function strikePlatform(plat, intensity = 1) {
+    plat.velY = 140 * intensity;
+    plat.glow = 1;
+    sound.playMarimba(plat.note.freq, intensity);
+    notesPlayed++;
+    spotlightHue = (plat.note.freq % 360);
+    spotlightPulse = 0.85;
+
+    spawnRing(plat.x + plat.w / 2, plat.baseY, plat.note.color, 110);
+    spawnBurst(plat.x + plat.w / 2, plat.baseY, plat.note.color, 12);
+
+    // Also sympathetically vibrate the matching monochord string!
+    const matchingString = strings[PLATFORM_LAYOUT[plat.id].noteIdx];
+    if (matchingString) {
+      matchingString.amp = Math.max(matchingString.amp, 10 * intensity);
+      matchingString.glow = Math.max(matchingString.glow, 0.75);
+    }
+  }
+
+  function pluckString(str, intensity = 1) {
+    if (str.cooldown > 0) return;
+    str.amp = 18 * intensity;
+    str.glow = 1;
+    str.cooldown = 0.14;
+    sound.playString(str.note.freq, intensity);
+    notesPlayed++;
+    const midY = Math.max(str.topY + 40, Math.min(str.bottomY - 40, player.y));
+    spawnRing(str.x, midY, str.note.color, 65);
+    spawnBurst(str.x, midY, str.note.color, 7);
+  }
+
+  function spawnTargetNote() {
+    if (targetNotes.length >= 4) return;
+    const plat = platforms[Math.floor(Math.random() * platforms.length)];
+    const x = plat.x + plat.w / 2 + (Math.random() - 0.5) * 40;
+    const y = plat.baseY - 75 - Math.random() * 55;
+    targetNotes.push({
+      x,
+      y,
+      r: 18,
+      note: plat.note,
+      life: 1,
+      maxLife: Math.max(4.5, 8.0 - movement * 0.35),
+      bobPhase: Math.random() * Math.PI * 2
+    });
+  }
+
+  function resetGame(mode = gameMode) {
+    gameMode = mode;
+    score = 0;
+    combo = 1;
+    maxCombo = 1;
+    notesPlayed = 0;
+    notesCaught = 0;
+    harmony = 100;
+    movement = 1;
+    spawnTimer = 0.6;
+    targetNotes.length = 0;
+    particles.length = 0;
+    rings.length = 0;
+    floatingTexts.length = 0;
+
+    player.x = VW / 2;
+    player.y = 220;
+    player.vx = 0;
+    player.vy = 0;
+    player.trail.length = 0;
+
+    btnModeToggle.textContent = gameMode === 'performance' ? 'Free Jam' : 'Performance';
+    updateHUD();
+  }
+
+  function startGame(mode) {
+    sound.init();
+    resetGame(mode);
+    gameState = 'playing';
+    titleOverlay.classList.add('hidden');
+    gameoverOverlay.classList.add('hidden');
+    hudEl.classList.remove('hidden');
+    if (gameMode === 'performance') {
+      spawnTargetNote();
+    }
+  }
+
+  function triggerGameOver() {
+    gameState = 'gameover';
+    document.getElementById('final-score').textContent = score.toLocaleString();
+    document.getElementById('final-combo').textContent = 'x' + maxCombo;
+    document.getElementById('final-notes').textContent = notesPlayed;
+    gameoverOverlay.classList.remove('hidden');
+  }
+
+  function updateHUD() {
+    scoreEl.textContent = score.toLocaleString();
+    comboEl.textContent = 'x' + combo;
+    harmonyFillEl.style.width = Math.max(0, Math.min(100, harmony)) + '%';
+    const roman = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+    waveLabelEl.textContent =
+      gameMode === 'jam'
+        ? 'FREE JAM'
+        : `MOVEMENT ${roman[Math.min(roman.length - 1, movement - 1)]}`;
+  }
+
+  // =========================================================================
+  // 5. INPUT HANDLERS (Keyboard + Mouse/Touch)
+  // =========================================================================
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+    if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
+      if (!keys.jump) jumpBuffer = 0.16;
+      keys.jump = true;
+      if (gameState === 'playing') e.preventDefault();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+    if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') keys.jump = false;
+  });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (gameState !== 'playing') return;
+    sound.init();
+    const pos = screenToVirtual(e.clientX, e.clientY);
+
+    // Check if user clicked a wooden marimba platform
+    for (const plat of platforms) {
+      if (
+        pos.x >= plat.x - 10 &&
+        pos.x <= plat.x + plat.w + 10 &&
+        pos.y >= plat.baseY - 22 &&
+        pos.y <= plat.baseY + plat.h + 25
+      ) {
+        strikePlatform(plat, 1.0);
+        return;
+      }
+    }
+
+    // Check if user plucked a monochord string
+    let closestStr = null;
+    let minDist = 26;
+    for (const str of strings) {
+      const d = Math.abs(pos.x - str.x);
+      if (d < minDist && pos.y >= str.topY && pos.y <= str.bottomY) {
+        minDist = d;
+        closestStr = str;
+      }
+    }
+    if (closestStr) {
+      pluckString(closestStr, 1.0);
+      return;
+    }
+
+    // Otherwise give the mallet spirit a gentle musical nudge toward click
+    const dx = pos.x - player.x;
+    player.vx += Math.max(-280, Math.min(280, dx * 0.9));
+    if (pos.y < player.y) {
+      player.vy = -480;
+      player.squashX = 0.82;
+      player.squashY = 1.22;
+    }
+  });
+
+  document.getElementById('btn-play-performance').addEventListener('click', () => startGame('performance'));
+  document.getElementById('btn-play-jam').addEventListener('click', () => startGame('jam'));
+  document.getElementById('btn-retry').addEventListener('click', () => startGame('performance'));
+  document.getElementById('btn-to-jam').addEventListener('click', () => startGame('jam'));
+  document.getElementById('btn-restart').addEventListener('click', () => startGame(gameMode));
+
+  btnModeToggle.addEventListener('click', () => {
+    startGame(gameMode === 'performance' ? 'jam' : 'performance');
+  });
+
+  btnMute.addEventListener('click', () => {
+    sound.setMuted(!sound.muted);
+    btnMute.textContent = sound.muted ? '🔇' : '🔊';
+  });
+
+  // =========================================================================
+  // 6. UPDATE LOOP
+  // =========================================================================
+  function update(dt) {
+    time += dt;
+    spotlightPulse = Math.max(0, spotlightPulse - dt * 1.4);
+    screenShake = Math.max(0, screenShake - dt * 25);
+
+    // Ambient dust motes
+    for (const m of ambientMotes) {
+      m.y += m.speedY * dt;
+      m.x += Math.sin(time * 1.4 + m.drift) * 10 * dt;
+      if (m.y < -10) {
+        m.y = VH + 10;
+        m.x = Math.random() * VW;
+      }
+    }
+
+    // Spring physics for wooden marimba platforms
+    for (const plat of platforms) {
+      const springForce = (plat.baseY - plat.y) * 180;
+      plat.velY = (plat.velY + springForce * dt) * Math.exp(-10 * dt);
+      plat.y += plat.velY * dt;
+      plat.glow = Math.max(0, plat.glow - dt * 2.2);
+    }
+
+    // Monochord string vibration decay
+    for (const str of strings) {
+      str.amp *= Math.exp(-3.4 * dt);
+      str.glow = Math.max(0, str.glow - dt * 1.8);
+      str.cooldown = Math.max(0, str.cooldown - dt);
+    }
+
+    timpani.dip *= Math.exp(-9 * dt);
+    timpani.glow = Math.max(0, timpani.glow - dt * 2.4);
+
+    // Visual effects update
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const rg = rings[i];
+      rg.r += (rg.maxR - rg.r) * 7 * dt + 40 * dt;
+      rg.alpha -= dt * 1.6;
+      if (rg.alpha <= 0) rings.splice(i, 1);
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 260 * dt;
+      p.life -= p.decay * dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const ft = floatingTexts[i];
+      ft.y += ft.vy * dt;
+      ft.life -= dt * 1.15;
+      if (ft.life <= 0) floatingTexts.splice(i, 1);
+    }
+
+    if (gameState !== 'playing') return;
+
+    // Player horizontal movement
+    const moveAccel = 2200;
+    const maxSpeed = 460;
+    if (keys.left) player.vx -= moveAccel * dt;
+    if (keys.right) player.vx += moveAccel * dt;
+    if (!keys.left && !keys.right) {
+      player.vx *= Math.exp(-8.5 * dt);
+    }
+    player.vx = Math.max(-maxSpeed, Math.min(maxSpeed, player.vx));
+
+    // Gravity
+    const gravity = 1280;
+    player.vy += gravity * dt;
+
+    const prevX = player.x;
+    const prevY = player.y;
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+
+    // Stage wall bounds
+    if (player.x < 42) {
+      player.x = 42;
+      player.vx = Math.abs(player.vx) * 0.65;
+    } else if (player.x > VW - 42) {
+      player.x = VW - 42;
+      player.vx = -Math.abs(player.vx) * 0.65;
+    }
+
+    if (jumpBuffer > 0) jumpBuffer -= dt;
+
+    // Pluck background monochord strings when player sweeps horizontally across them
+    for (const str of strings) {
+      if (
+        ((prevX < str.x && player.x >= str.x) || (prevX > str.x && player.x <= str.x)) &&
+        player.y >= str.topY &&
+        player.y <= str.bottomY
+      ) {
+        pluckString(str, 0.75);
+      }
+    }
+
+    // Wooden Marimba Platform collisions (one-way from above)
+    if (player.vy > 0) {
+      for (const plat of platforms) {
+        const withinX = player.x + player.r * 0.65 >= plat.x && player.x - player.r * 0.65 <= plat.x + plat.w;
+        const crossedTop = prevY + player.r <= plat.y + 14 && player.y + player.r >= plat.y;
+        if (withinX && crossedTop) {
+          player.y = plat.y - player.r;
+          const boosted = jumpBuffer > 0 || keys.jump;
+          player.vy = boosted ? -720 : -535;
+          jumpBuffer = 0;
+          player.squashX = 1.32;
+          player.squashY = 0.72;
+          player.hue = (player.hue + 35) % 360;
+
+          strikePlatform(plat, boosted ? 1.15 : 0.85);
+          if (gameMode === 'performance' && boosted) {
+            score += 15 * combo;
+          }
+          break;
+        }
+      }
+    }
+
+    // Central Timpani Safety Bounce
+    if (player.vy > 0 && player.y + player.r >= timpani.y - 6) {
+      player.y = timpani.y - 6 - player.r;
+      const boosted = jumpBuffer > 0 || keys.jump;
+      player.vy = boosted ? -760 : -580;
+      jumpBuffer = 0;
+      player.squashX = 1.38;
+      player.squashY = 0.68;
+      timpani.dip = 16;
+      timpani.glow = 1;
+      sound.playTimpani();
+      spawnRing(player.x, timpani.y, '#ffb703', 95);
+    }
+
+    // Squash & stretch recovery
+    player.squashX += (1 - player.squashX) * 12 * dt;
+    player.squashY += (1 - player.squashY) * 12 * dt;
+
+    // Player ribbon trail
+    player.trail.push({ x: player.x, y: player.y, r: player.r });
+    if (player.trail.length > 14) player.trail.shift();
+
+    // Performance Mode: Target Notes spawning & collection
+    if (gameMode === 'performance') {
+      spawnTimer -= dt;
+      if (spawnTimer <= 0) {
+        spawnTargetNote();
+        spawnTimer = Math.max(1.2, 2.5 - movement * 0.14);
+      }
+
+      for (let i = targetNotes.length - 1; i >= 0; i--) {
+        const tn = targetNotes[i];
+        tn.life -= dt / tn.maxLife;
+        const bobY = tn.y + Math.sin(time * 3.5 + tn.bobPhase) * 6;
+
+        const dist = Math.hypot(player.x - tn.x, player.y - bobY);
+        if (dist <= player.r + tn.r + 8) {
+          // Caught!
+          const pts = 100 * combo;
+          score += pts;
+          combo = Math.min(16, combo + 1);
+          maxCombo = Math.max(maxCombo, combo);
+          notesCaught++;
+          harmony = Math.min(100, harmony + 11);
+          if (notesCaught % 8 === 0) {
+            movement++;
+            spawnFloatingText(VW / 2, 160, `MOVEMENT ${movement}!`, '#72efdd');
+          }
+
+          sound.playMarimba(tn.note.freq, 1.15);
+          spawnRing(tn.x, bobY, tn.note.color, 120);
+          spawnBurst(tn.x, bobY, tn.note.color, 16);
+          spawnFloatingText(tn.x, bobY - 12, `+${pts}`, tn.note.color);
+          screenShake = 4;
+          targetNotes.splice(i, 1);
+          updateHUD();
+          continue;
+        }
+
+        if (tn.life <= 0) {
+          // Missed note
+          combo = 1;
+          harmony = Math.max(0, harmony - 14);
+          spawnFloatingText(tn.x, bobY, 'MISS', '#ff6b6b');
+          targetNotes.splice(i, 1);
+          updateHUD();
+          if (harmony <= 0) {
+            triggerGameOver();
+            return;
+          }
+        }
+      }
+
+      // Gentle ambient harmony drain so you keep moving
+      harmony = Math.max(0, harmony - dt * (1.2 + movement * 0.2));
+      updateHUD();
+      if (harmony <= 0) {
+        triggerGameOver();
+      }
+    }
+  }
+
+  // =========================================================================
+  // 7. RENDERING (Percussion Amphitheater + Strings + Wooden Platforms)
+  // =========================================================================
+  function drawAmphitheaterBackground() {
+    // Deep twilight dome gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, VH);
+    sky.addColorStop(0, '#120824');
+    sky.addColorStop(0.5, '#251342');
+    sky.addColorStop(1, '#1a0f26');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, VW, VH);
+
+    // Sweeping amphitheater spotlight beams
+    ctx.save();
+    const beamAlpha = 0.07 + spotlightPulse * 0.09;
+    const beamOrigins = [240, 640, 1040];
+    beamOrigins.forEach((bx, idx) => {
+      const sway = Math.sin(time * 0.6 + idx * 1.9) * 110;
+      const grad = ctx.createLinearGradient(bx, 0, bx + sway, VH);
+      const hue = (spotlightHue + idx * 65 + time * 12) % 360;
+      grad.addColorStop(0, `hsla(${hue}, 90%, 68%, ${beamAlpha * 1.6})`);
+      grad.addColorStop(1, `hsla(${hue}, 90%, 50%, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(bx - 22, 0);
+      ctx.lineTo(bx + 22, 0);
+      ctx.lineTo(bx + sway + 210, VH);
+      ctx.lineTo(bx + sway - 210, VH);
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // Tiered Amphitheater Seating Arcs
+    const cx = VW / 2;
+    const cy = 780;
+    const tiers = [
+      { r: 670, stroke: 'rgba(130, 88, 165, 0.22)', w: 26 },
+      { r: 600, stroke: 'rgba(155, 102, 145, 0.24)', w: 28 },
+      { r: 530, stroke: 'rgba(182, 118, 128, 0.22)', w: 30 },
+      { r: 460, stroke: 'rgba(205, 138, 112, 0.18)', w: 26 }
+    ];
+    tiers.forEach((t) => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, t.r, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.strokeStyle = t.stroke;
+      ctx.lineWidth = t.w;
+      ctx.stroke();
+    });
+
+    // Colonnade Arches & Warm Lanterns along the upper rim
+    const archCount = 9;
+    for (let i = 0; i < archCount; i++) {
+      const ax = 120 + i * 130;
+      const ay = 112 + Math.abs(i - 4) * 14;
+
+      // Stone pillar
+      ctx.fillStyle = 'rgba(46, 28, 68, 0.72)';
+      ctx.fillRect(ax - 12, ay, 24, 520);
+
+      // Glowing lantern sconce
+      const flicker = 0.8 + Math.sin(time * 4 + i * 1.7) * 0.2;
+      const lanternGrad = ctx.createRadialGradient(ax, ay + 12, 2, ax, ay + 12, 28);
+      lanternGrad.addColorStop(0, `rgba(255, 224, 130, ${0.9 * flicker})`);
+      lanternGrad.addColorStop(0.5, `rgba(255, 145, 77, ${0.35 * flicker})`);
+      lanternGrad.addColorStop(1, 'rgba(255, 145, 77, 0)');
+      ctx.fillStyle = lanternGrad;
+      ctx.beginPath();
+      ctx.arc(ax, ay + 12, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffe599';
+      ctx.beginPath();
+      ctx.arc(ax, ay + 12, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Upper & Lower Monochord Frame Beams
+    const beamGrad = ctx.createLinearGradient(0, 74, 0, 96);
+    beamGrad.addColorStop(0, '#5e3219');
+    beamGrad.addColorStop(0.5, '#8c4c27');
+    beamGrad.addColorStop(1, '#3d1e0d');
+    ctx.fillStyle = beamGrad;
+    ctx.beginPath();
+    ctx.roundRect(110, 76, VW - 220, 18, 9);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 206, 130, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Ambient floating dust motes
+    for (const m of ambientMotes) {
+      ctx.fillStyle = `rgba(255, 232, 185, ${m.alpha})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawMonochordStrings() {
+    for (const str of strings) {
+      const segs = 28;
+      const len = str.bottomY - str.topY;
+
+      // Tuning peg at top beam
+      ctx.fillStyle = '#e9b85b';
+      ctx.beginPath();
+      ctx.arc(str.x, str.topY, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // String standing wave path
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const y = str.topY + t * len;
+        const env = Math.sin(t * Math.PI);
+        const wave = Math.sin(time * 48 + str.phase + t * Math.PI * 2) * str.amp * env;
+        const px = str.x + wave;
+        if (i === 0) ctx.moveTo(px, y);
+        else ctx.lineTo(px, y);
+      }
+
+      if (str.glow > 0.02) {
+        ctx.shadowColor = str.note.color;
+        ctx.shadowBlur = 18 * str.glow;
+        ctx.strokeStyle = str.note.color;
+        ctx.lineWidth = 2.5 + str.glow * 2;
+      } else {
+        ctx.strokeStyle = 'rgba(255, 224, 170, 0.32)';
+        ctx.lineWidth = 1.6;
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawWoodenPlatforms() {
+    for (const plat of platforms) {
+      const cx = plat.x + plat.w / 2;
+
+      // Metallic brass resonator tubes underneath the wooden bar
+      const tubeW = 18;
+      const tubeOffsets = [-plat.w * 0.24, plat.w * 0.24];
+      tubeOffsets.forEach((ox) => {
+        const tx = cx + ox - tubeW / 2;
+        const ty = plat.y + plat.h - 2;
+        const tGrad = ctx.createLinearGradient(tx, ty, tx + tubeW, ty);
+        tGrad.addColorStop(0, '#5a4322');
+        tGrad.addColorStop(0.45, '#e8c476');
+        tGrad.addColorStop(1, '#4a3518');
+        ctx.fillStyle = tGrad;
+        ctx.beginPath();
+        ctx.roundRect(tx, ty, tubeW, plat.resonatorLen, [0, 0, 9, 9]);
+        ctx.fill();
+      });
+
+      // Harmonic aura glow when struck
+      if (plat.glow > 0.02) {
+        ctx.save();
+        ctx.shadowColor = plat.note.color;
+        ctx.shadowBlur = 26 * plat.glow;
+        ctx.fillStyle = plat.note.color;
+        ctx.globalAlpha = 0.35 * plat.glow;
+        ctx.beginPath();
+        ctx.roundRect(plat.x - 4, plat.y - 4, plat.w + 8, plat.h + 8, 10);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Rosewood / Padauk Wooden Marimba Bar
+      const woodGrad = ctx.createLinearGradient(plat.x, plat.y, plat.x, plat.y + plat.h);
+      woodGrad.addColorStop(0, '#b55d35');
+      woodGrad.addColorStop(0.35, '#8c3d20');
+      woodGrad.addColorStop(1, '#4f1e0f');
+
+      ctx.fillStyle = woodGrad;
+      ctx.beginPath();
+      ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 7);
+      ctx.fill();
+
+      // Wood grain lines
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 195, 145, 0.16)';
+      ctx.lineWidth = 1.2;
+      for (let g = 1; g <= 3; g++) {
+        const gy = plat.y + g * (plat.h / 4);
+        ctx.beginPath();
+        ctx.moveTo(plat.x + 8, gy);
+        ctx.bezierCurveTo(
+          plat.x + plat.w * 0.33,
+          gy - 2,
+          plat.x + plat.w * 0.66,
+          gy + 2,
+          plat.x + plat.w - 8,
+          gy
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Colored accent strip & bevel border
+      ctx.strokeStyle = plat.glow > 0.1 ? plat.note.color : 'rgba(255, 210, 150, 0.42)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 7);
+      ctx.stroke();
+
+      // Brass mounting pins
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(plat.x + 14, plat.y + plat.h / 2, 3, 0, Math.PI * 2);
+      ctx.arc(plat.x + plat.w - 14, plat.y + plat.h / 2, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Note label
+      ctx.fillStyle = 'rgba(255, 240, 215, 0.9)';
+      ctx.font = '700 12px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(plat.note.name, cx, plat.y + plat.h / 2 + 0.5);
+    }
+  }
+
+  function drawTimpaniFloor() {
+    const y = timpani.y + timpani.dip;
+    // Copper kettle body
+    const bodyGrad = ctx.createLinearGradient(0, y, 0, VH);
+    bodyGrad.addColorStop(0, '#9c5221');
+    bodyGrad.addColorStop(1, '#2b1306');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.ellipse(timpani.x, y + 18, timpani.rx, 46, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Drumhead membrane
+    const headGrad = ctx.createRadialGradient(timpani.x, y, 30, timpani.x, y, timpani.rx);
+    headGrad.addColorStop(0, '#f5e1c0');
+    headGrad.addColorStop(0.75, '#d6b07c');
+    headGrad.addColorStop(1, '#9e7442');
+    ctx.fillStyle = headGrad;
+    ctx.beginPath();
+    ctx.ellipse(timpani.x, y, timpani.rx, timpani.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = timpani.glow > 0.05 ? '#ffd166' : '#e0a958';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
+
+  function drawTargetNotes() {
+    for (const tn of targetNotes) {
+      const bobY = tn.y + Math.sin(time * 3.5 + tn.bobPhase) * 6;
+
+      // Countdown ring
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(tn.x, bobY, tn.r + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * tn.life);
+      ctx.strokeStyle = tn.note.color;
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      // Glowing orb
+      const grad = ctx.createRadialGradient(tn.x - 4, bobY - 4, 2, tn.x, bobY, tn.r);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.45, tn.note.color);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(tn.x, bobY, tn.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#140b24';
+      ctx.font = '800 15px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('♪', tn.x, bobY + 1);
+      ctx.restore();
+    }
+  }
+
+  function drawPlayer() {
+    // Ribbon trail
+    for (let i = 0; i < player.trail.length; i++) {
+      const t = player.trail[i];
+      const ratio = (i + 1) / player.trail.length;
+      ctx.fillStyle = `hsla(${(player.hue + i * 8) % 360}, 95%, 68%, ${ratio * 0.35})`;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, t.r * ratio * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Mallet Spirit
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.scale(player.squashX, player.squashY);
+
+    // Outer glow
+    ctx.shadowColor = `hsl(${player.hue}, 95%, 65%)`;
+    ctx.shadowBlur = 22;
+
+    const orbGrad = ctx.createRadialGradient(-5, -5, 2, 0, 0, player.r);
+    orbGrad.addColorStop(0, '#ffffff');
+    orbGrad.addColorStop(0.55, `hsl(${player.hue}, 95%, 65%)`);
+    orbGrad.addColorStop(1, `hsl(${(player.hue + 40) % 360}, 85%, 45%)`);
+
+    ctx.fillStyle = orbGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, player.r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Expressive eyes
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#1a0c2e';
+    const lookX = Math.max(-3, Math.min(3, player.vx * 0.01));
+    ctx.beginPath();
+    ctx.arc(-5 + lookX, -2, 2.5, 0, Math.PI * 2);
+    ctx.arc(5 + lookX, -2, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawFX() {
+    for (const rg of rings) {
+      ctx.save();
+      ctx.strokeStyle = rg.color;
+      ctx.globalAlpha = Math.max(0, rg.alpha);
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const p of particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life);
+      ctx.fillStyle = p.color;
+      if (p.symbol) {
+        ctx.font = `700 ${Math.round(p.size + 4)}px "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(p.symbol, p.x, p.y);
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * 0.32, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    for (const ft of floatingTexts) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, ft.life);
+      ctx.fillStyle = ft.color;
+      ctx.font = '800 18px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(ft.text, ft.x, ft.y);
+      ctx.restore();
+    }
+  }
+
+  function render() {
+    ctx.save();
+    ctx.fillStyle = '#0d0816';
+    ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+
+    const sx = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
+    const sy = screenShake > 0 ? (Math.random() - 0.5) * screenShake : 0;
+    ctx.translate(offsetX + sx, offsetY + sy);
+    ctx.scale(scale, scale);
+
+    // Clip to virtual 1280x720 amphitheater stage
+    ctx.beginPath();
+    ctx.rect(0, 0, VW, VH);
+    ctx.clip();
+
+    drawAmphitheaterBackground();
+    drawMonochordStrings();
+    drawTimpaniFloor();
+    drawWoodenPlatforms();
+    if (gameState === 'playing') {
+      drawTargetNotes();
+      drawPlayer();
+    }
+    drawFX();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // 8. MAIN RAF LOOP
+  // =========================================================================
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();

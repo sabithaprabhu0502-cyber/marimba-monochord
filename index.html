@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Marimba Monochord — Percussion Amphitheater</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Top Minimalist HUD -->
+    <header id="hud" class="hud hidden">
+      <div class="hud-left">
+        <div class="hud-pill score-pill">
+          <span class="label">SCORE</span>
+          <span id="score-value" class="value">0</span>
+        </div>
+        <div class="hud-pill combo-pill">
+          <span class="label">COMBO</span>
+          <span id="combo-value" class="value">x1</span>
+        </div>
+        <div class="hud-pill harmony-pill">
+          <span class="label">HARMONY</span>
+          <div class="meter-track">
+            <div id="harmony-fill" class="meter-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <span id="wave-label" class="wave-badge">MOVEMENT I</span>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-mode-toggle" class="icon-btn" title="Switch Mode">Free Jam</button>
+        <button id="btn-mute" class="icon-btn" title="Toggle Audio" aria-label="Toggle Audio">🔊</button>
+        <button id="btn-restart" class="icon-btn" title="Restart Performance" aria-label="Restart">↻</button>
+      </div>
+    </header>
+
+    <!-- Start / Title Overlay -->
+    <div id="title-overlay" class="overlay">
+      <div class="overlay-card">
+        <div class="emblem">🎵</div>
+        <h1 class="game-title">MARIMBA MONOCHORD</h1>
+        <p class="game-subtitle">Percussion Amphitheater</p>
+        <p class="game-desc">
+          Bounce across resonant rosewood marimba platforms, pluck the glowing monochord strings, and catch harmonic notes to ignite the amphitheater.
+        </p>
+
+        <div class="controls-grid">
+          <div class="control-item"><kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> <span>Move</span></div>
+          <div class="control-item"><kbd>W</kbd> / <kbd>Space</kbd> / <kbd>↑</kbd> <span>High Bounce</span></div>
+          <div class="control-item"><kbd>Click / Tap</kbd> <span>Pluck Strings &amp; Bars</span></div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btn-play-performance" class="primary-btn">Performance Mode</button>
+          <button id="btn-play-jam" class="secondary-btn">Free Jam</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Encore / Game Over Overlay -->
+    <div id="gameover-overlay" class="overlay hidden">
+      <div class="overlay-card">
+        <div class="emblem">✨</div>
+        <h2 class="game-title">ENCORE COMPLETE</h2>
+        <p id="gameover-reason" class="game-subtitle">The amphitheater echoes with your rhythm</p>
+        <div class="stats-row">
+          <div class="stat-box">
+            <span class="label">FINAL SCORE</span>
+            <span id="final-score" class="value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="label">MAX COMBO</span>
+            <span id="final-combo" class="value">x1</span>
+          </div>
+          <div class="stat-box">
+            <span class="label">NOTES PLAYED</span>
+            <span id="final-notes" class="value">0</span>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="btn-retry" class="primary-btn">Play Again</button>
+          <button id="btn-to-jam" class="secondary-btn">Switch to Free Jam</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
