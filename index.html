@@ -37,35 +37,94 @@
         <button id="btn-mode-toggle" class="icon-btn" title="Switch Mode">Free Jam</button>
         <button id="btn-mute" class="icon-btn" title="Toggle Audio" aria-label="Toggle Audio">🔊</button>
         <button id="btn-restart" class="icon-btn" title="Restart Performance" aria-label="Restart">↻</button>
+        <button id="btn-menu" class="icon-btn" title="Back to Start Screen">Stage Menu</button>
       </div>
     </header>
 
-    <!-- Start / Title Overlay -->
+    <!-- Start / Title Overlay (Musical Amphitheater Theme) -->
     <div id="title-overlay" class="overlay">
-      <div class="overlay-card">
-        <div class="emblem">🎵</div>
-        <h1 class="game-title">MARIMBA MONOCHORD</h1>
-        <p class="game-subtitle">Percussion Amphitheater</p>
-        <p class="game-desc">
-          Bounce across resonant rosewood marimba platforms, pluck the glowing monochord strings, and catch harmonic notes to ignite the amphitheater.
-        </p>
-
-        <div class="controls-grid">
-          <div class="control-item"><kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> <span>Move</span></div>
-          <div class="control-item"><kbd>W</kbd> / <kbd>Space</kbd> / <kbd>↑</kbd> <span>High Bounce</span></div>
-          <div class="control-item"><kbd>Click / Tap</kbd> <span>Pluck Strings &amp; Bars</span></div>
+      <div class="overlay-card amphitheater-card">
+        <div class="amphitheater-arch" aria-hidden="true">
+          <span class="lantern">🏮</span>
+          <span class="crest-notes">♪ ♫ ♪</span>
+          <span class="lantern">🏮</span>
         </div>
 
-        <div class="btn-row">
-          <button id="btn-play-performance" class="primary-btn">Performance Mode</button>
-          <button id="btn-play-jam" class="secondary-btn">Free Jam</button>
+        <h1 class="game-title">MARIMBA MONOCHORD</h1>
+        <p class="game-subtitle">Musical Percussion Amphitheater</p>
+
+        <!-- Main Start View -->
+        <div id="start-main-view">
+          <div class="section-label">SELECT AMPHITHEATER LEVEL</div>
+          <div class="level-grid" role="radiogroup" aria-label="Level Selection">
+            <button class="level-card active" data-level="1" type="button">
+              <span class="level-badge">MOVEMENT I</span>
+              <span class="level-name">Dawn Prelude</span>
+              <span class="level-meta">Gentle Tempo • Warmup</span>
+            </button>
+            <button class="level-card" data-level="2" type="button">
+              <span class="level-badge">MOVEMENT II</span>
+              <span class="level-name">Rosewood Echo</span>
+              <span class="level-meta">Brisk Rhythm • Standard</span>
+            </button>
+            <button class="level-card" data-level="3" type="button">
+              <span class="level-badge">MOVEMENT III</span>
+              <span class="level-name">Grand Crescendo</span>
+              <span class="level-meta">Virtuoso Pace • Expert</span>
+            </button>
+            <button class="level-card" data-level="jam" type="button">
+              <span class="level-badge">OPEN STAGE</span>
+              <span class="level-name">Free Jam</span>
+              <span class="level-meta">No Drain • Pure Sound</span>
+            </button>
+          </div>
+
+          <div class="btn-row start-actions">
+            <button id="btn-start-game" class="primary-btn">▶ Start Game</button>
+            <button id="btn-instructions" class="secondary-btn">📖 Instructions</button>
+          </div>
+        </div>
+
+        <!-- Instructions View (Toggled by Instructions Button) -->
+        <div id="instructions-view" class="hidden">
+          <div class="section-label">HOW TO PERFORM</div>
+          <div class="instructions-list">
+            <div class="inst-row">
+              <span class="inst-icon">🥁</span>
+              <div>
+                <strong>Wooden Marimba Platforms:</strong> Bounce across rosewood bars to play pentatonic notes and launch higher with <kbd>W</kbd> / <kbd>Space</kbd> / <kbd>↑</kbd>.
+              </div>
+            </div>
+            <div class="inst-row">
+              <span class="inst-icon">🎻</span>
+              <div>
+                <strong>Monochord Background Strings:</strong> Sweep through or click/tap the glowing vertical strings to pluck sympathetic harmonies.
+              </div>
+            </div>
+            <div class="inst-row">
+              <span class="inst-icon">✨</span>
+              <div>
+                <strong>Harmony &amp; Combos:</strong> Catch timed <kbd>♪</kbd> orbs before their ring fades to build up to a <strong>x16 Combo</strong> and keep the Harmony meter full.
+              </div>
+            </div>
+          </div>
+
+          <div class="controls-grid">
+            <div class="control-item"><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd> <span>Move</span></div>
+            <div class="control-item"><kbd>W</kbd> / <kbd>Space</kbd> <span>High Bounce</span></div>
+            <div class="control-item"><kbd>Click / Tap</kbd> <span>Pluck &amp; Strike</span></div>
+          </div>
+
+          <div class="btn-row">
+            <button id="btn-back-start" class="primary-btn">← Back to Stage</button>
+          </div>
         </div>
       </div>
     </div>
 
     <!-- Encore / Game Over Overlay -->
     <div id="gameover-overlay" class="overlay hidden">
-      <div class="overlay-card">
+      <div class="overlay-card amphitheater-card">
         <div class="emblem">✨</div>
         <h2 class="game-title">ENCORE COMPLETE</h2>
         <p id="gameover-reason" class="game-subtitle">The amphitheater echoes with your rhythm</p>
@@ -85,7 +144,8 @@
         </div>
         <div class="btn-row">
           <button id="btn-retry" class="primary-btn">Play Again</button>
-          <button id="btn-to-jam" class="secondary-btn">Switch to Free Jam</button>
+          <button id="btn-to-jam" class="secondary-btn">Free Jam</button>
+          <button id="btn-gameover-menu" class="secondary-btn">Stage Menu</button>
         </div>
       </div>
     </div>

@@ -148,14 +148,133 @@ html, body {
 }
 
 .overlay-card {
-  max-width: 520px;
+  max-width: 580px;
   width: 100%;
-  padding: 32px 30px;
-  border-radius: 22px;
-  background: linear-gradient(165deg, rgba(35, 20, 56, 0.94), rgba(18, 10, 30, 0.96));
-  border: 1px solid rgba(255, 206, 122, 0.32);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  padding: 28px 30px 30px;
+  border-radius: 26px;
+  background: linear-gradient(165deg, rgba(42, 22, 64, 0.94), rgba(18, 10, 30, 0.97));
+  border: 1.5px solid rgba(255, 206, 122, 0.38);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.65),
+    0 0 40px rgba(255, 168, 76, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
   text-align: center;
+  position: relative;
+}
+
+.amphitheater-card {
+  border-top: 3px solid #ffd166;
+}
+
+.amphitheater-arch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 18px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 206, 122, 0.22);
+}
+
+.lantern {
+  font-size: 22px;
+  filter: drop-shadow(0 0 12px rgba(255, 165, 60, 0.75));
+}
+
+.crest-notes {
+  font-size: 20px;
+  letter-spacing: 0.35em;
+  color: #ffd166;
+  text-shadow: 0 0 14px rgba(255, 209, 102, 0.55);
+}
+
+.section-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #e6c38d;
+  margin-bottom: 10px;
+}
+
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.level-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1.5px solid rgba(255, 206, 122, 0.2);
+  color: #f8f1e5;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.level-card:hover {
+  background: rgba(255, 206, 122, 0.1);
+  border-color: rgba(255, 209, 102, 0.55);
+  transform: translateY(-2px);
+}
+
+.level-card.active {
+  background: linear-gradient(135deg, rgba(255, 183, 3, 0.2), rgba(251, 133, 0, 0.14));
+  border-color: #ffd166;
+  box-shadow: 0 0 20px rgba(255, 209, 102, 0.22);
+}
+
+.level-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #ffd166;
+}
+
+.level-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: #fff6e6;
+}
+
+.level-meta {
+  font-size: 11.5px;
+  color: #cbbcd9;
+}
+
+.instructions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+  text-align: left;
+}
+
+.inst-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 13px;
+  line-height: 1.45;
+  color: #e4d9ef;
+}
+
+.inst-icon {
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.start-actions {
+  margin-top: 4px;
 }
 
 .emblem {

@@ -179,6 +179,9 @@
   const hudEl = document.getElementById('hud');
   const titleOverlay = document.getElementById('title-overlay');
   const gameoverOverlay = document.getElementById('gameover-overlay');
+  const startMainView = document.getElementById('start-main-view');
+  const instructionsView = document.getElementById('instructions-view');
+  const levelCards = document.querySelectorAll('.level-card');
   const scoreEl = document.getElementById('score-value');
   const comboEl = document.getElementById('combo-value');
   const harmonyFillEl = document.getElementById('harmony-fill');
@@ -188,6 +191,7 @@
 
   let gameState = 'title'; // 'title' | 'playing' | 'gameover'
   let gameMode = 'performance'; // 'performance' | 'jam'
+  let selectedLevel = '1'; // '1' | '2' | '3' | 'jam'
   let score = 0;
   let combo = 1;
   let maxCombo = 1;
@@ -363,7 +367,7 @@
     });
   }
 
-  function resetGame(mode = gameMode) {
+  function resetGame(mode = gameMode, startMovement = 1) {
     gameMode = mode;
     score = 0;
     combo = 1;
@@ -371,7 +375,7 @@
     notesPlayed = 0;
     notesCaught = 0;
     harmony = 100;
-    movement = 1;
+    movement = startMovement;
     spawnTimer = 0.6;
     targetNotes.length = 0;
     particles.length = 0;
@@ -388,9 +392,9 @@
     updateHUD();
   }
 
-  function startGame(mode) {
+  function startGame(mode, startMovement = 1) {
     sound.init();
-    resetGame(mode);
+    resetGame(mode, startMovement);
     gameState = 'playing';
     titleOverlay.classList.add('hidden');
     gameoverOverlay.classList.add('hidden');
@@ -398,6 +402,15 @@
     if (gameMode === 'performance') {
       spawnTargetNote();
     }
+  }
+
+  function showStartScreen() {
+    gameState = 'title';
+    hudEl.classList.add('hidden');
+    gameoverOverlay.classList.add('hidden');
+    instructionsView.classList.add('hidden');
+    startMainView.classList.remove('hidden');
+    titleOverlay.classList.remove('hidden');
   }
 
   function triggerGameOver() {
@@ -481,11 +494,45 @@
     }
   });
 
-  document.getElementById('btn-play-performance').addEventListener('click', () => startGame('performance'));
-  document.getElementById('btn-play-jam').addEventListener('click', () => startGame('jam'));
-  document.getElementById('btn-retry').addEventListener('click', () => startGame('performance'));
-  document.getElementById('btn-to-jam').addEventListener('click', () => startGame('jam'));
-  document.getElementById('btn-restart').addEventListener('click', () => startGame(gameMode));
+  levelCards.forEach((card, idx) => {
+    card.addEventListener('click', () => {
+      levelCards.forEach((c) => c.classList.remove('active'));
+      card.classList.add('active');
+      selectedLevel = card.dataset.level;
+      sound.init();
+      sound.playMarimba(SCALE[idx * 2 % SCALE.length].freq, 0.55);
+    });
+  });
+
+  document.getElementById('btn-start-game').addEventListener('click', () => {
+    if (selectedLevel === 'jam') {
+      startGame('jam', 1);
+    } else {
+      startGame('performance', parseInt(selectedLevel, 10) || 1);
+    }
+  });
+
+  document.getElementById('btn-instructions').addEventListener('click', () => {
+    startMainView.classList.add('hidden');
+    instructionsView.classList.remove('hidden');
+  });
+
+  document.getElementById('btn-back-start').addEventListener('click', () => {
+    instructionsView.classList.add('hidden');
+    startMainView.classList.remove('hidden');
+  });
+
+  document.getElementById('btn-retry').addEventListener('click', () => {
+    const startMov = selectedLevel === 'jam' ? 1 : parseInt(selectedLevel, 10) || 1;
+    startGame('performance', startMov);
+  });
+  document.getElementById('btn-to-jam').addEventListener('click', () => startGame('jam', 1));
+  document.getElementById('btn-restart').addEventListener('click', () => {
+    const startMov = selectedLevel === 'jam' ? 1 : parseInt(selectedLevel, 10) || 1;
+    startGame(gameMode, gameMode === 'performance' ? startMov : 1);
+  });
+  document.getElementById('btn-menu').addEventListener('click', showStartScreen);
+  document.getElementById('btn-gameover-menu').addEventListener('click', showStartScreen);
 
   btnModeToggle.addEventListener('click', () => {
     startGame(gameMode === 'performance' ? 'jam' : 'performance');
