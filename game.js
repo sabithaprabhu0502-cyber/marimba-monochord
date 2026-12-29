@@ -210,12 +210,15 @@
     left: false,
     right: false,
     jump: false,
+    arrowLeft: false,
+    arrowRight: false,
     bridge0Left: false,
     bridge0Right: false,
     bridge1Left: false,
     bridge1Right: false
   };
   let jumpBuffer = 0;
+  let activeBridgeIdx = 0;
 
   const NODE_RADIUS = 14;
   const BRIDGE_HALF_W = 12;
@@ -274,6 +277,7 @@
     phase: id * 1.4,
     cooldown: 0,
     bridgeT,
+    bridgeVel: 0,
     bridgeGlow: 0,
     slideCooldown: 0,
     keysLabel,
@@ -719,27 +723,56 @@
   // 5. INPUT HANDLERS (Keyboard + Mouse/Touch)
   // =========================================================================
   window.addEventListener('keydown', (e) => {
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
-    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+    if (e.code === 'KeyA') keys.left = true;
+    if (e.code === 'KeyD') keys.right = true;
+    if (e.code === 'ArrowLeft') {
+      keys.arrowLeft = true;
+      if (gameState === 'playing') e.preventDefault();
+    }
+    if (e.code === 'ArrowRight') {
+      keys.arrowRight = true;
+      if (gameState === 'playing') e.preventDefault();
+    }
+    if (e.code === 'ArrowUp' && gameState === 'playing') {
+      activeBridgeIdx = 0;
+      horizontalStrings[0].bridgeGlow = 1;
+      e.preventDefault();
+    }
+    if (e.code === 'ArrowDown' && gameState === 'playing') {
+      activeBridgeIdx = 1;
+      horizontalStrings[1].bridgeGlow = 1;
+      e.preventDefault();
+    }
     if (e.code === 'KeyQ') keys.bridge0Left = true;
     if (e.code === 'KeyE') keys.bridge0Right = true;
     if (e.code === 'KeyZ' || e.code === 'KeyJ') keys.bridge1Left = true;
     if (e.code === 'KeyC' || e.code === 'KeyL') keys.bridge1Right = true;
-    if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
+    if (e.code === 'Space') {
+      if (gameState === 'playing' && !e.repeat) {
+        const activeStr = horizontalStrings[activeBridgeIdx];
+        const bx = activeStr.x1 + activeStr.bridgeT * (activeStr.x2 - activeStr.x1);
+        pluckHorizontalString(activeStr, bx - 30, 1.05);
+      }
       if (!keys.jump) jumpBuffer = 0.16;
       keys.jump = true;
       if (gameState === 'playing') e.preventDefault();
     }
+    if (e.code === 'KeyW') {
+      if (!keys.jump) jumpBuffer = 0.16;
+      keys.jump = true;
+    }
   });
 
   window.addEventListener('keyup', (e) => {
-    if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
-    if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+    if (e.code === 'KeyA') keys.left = false;
+    if (e.code === 'KeyD') keys.right = false;
+    if (e.code === 'ArrowLeft') keys.arrowLeft = false;
+    if (e.code === 'ArrowRight') keys.arrowRight = false;
     if (e.code === 'KeyQ') keys.bridge0Left = false;
     if (e.code === 'KeyE') keys.bridge0Right = false;
     if (e.code === 'KeyZ' || e.code === 'KeyJ') keys.bridge1Left = false;
     if (e.code === 'KeyC' || e.code === 'KeyL') keys.bridge1Right = false;
-    if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') keys.jump = false;
+    if (e.code === 'KeyW' || e.code === 'Space') keys.jump = false;
   });
 
   canvas.addEventListener('pointerdown', (e) => {
@@ -912,22 +945,37 @@
       str.cooldown = Math.max(0, str.cooldown - dt);
     }
 
-    // Horizontal monochord strings: movable bridge divides string into independent vibrating sections
-    const bridgeSpeed = 0.45;
+    // Horizontal monochord strings: smooth velocity-damped bridge movement & section vibration
+    const bridgeAccel = 3.4;
+    const maxBridgeSpeed = 0.56;
     for (const hStr of horizontalStrings) {
-      let bridgeDelta = 0;
+      let inputDir = 0;
       if (gameState === 'playing') {
+        if (hStr.id === activeBridgeIdx) {
+          if (keys.arrowLeft) inputDir -= 1;
+          if (keys.arrowRight) inputDir += 1;
+        }
         if (hStr.id === 0) {
-          if (keys.bridge0Left) bridgeDelta -= bridgeSpeed * dt;
-          if (keys.bridge0Right) bridgeDelta += bridgeSpeed * dt;
+          if (keys.bridge0Left) inputDir -= 1;
+          if (keys.bridge0Right) inputDir += 1;
         } else {
-          if (keys.bridge1Left) bridgeDelta -= bridgeSpeed * dt;
-          if (keys.bridge1Right) bridgeDelta += bridgeSpeed * dt;
+          if (keys.bridge1Left) inputDir -= 1;
+          if (keys.bridge1Right) inputDir += 1;
         }
       }
 
-      if (bridgeDelta !== 0) {
-        hStr.bridgeT = Math.max(0.15, Math.min(0.85, hStr.bridgeT + bridgeDelta));
+      if (inputDir !== 0) {
+        hStr.bridgeVel += Math.sign(inputDir) * bridgeAccel * dt;
+        hStr.bridgeVel = Math.max(-maxBridgeSpeed, Math.min(maxBridgeSpeed, hStr.bridgeVel));
+      } else {
+        hStr.bridgeVel *= Math.exp(-15 * dt);
+        if (Math.abs(hStr.bridgeVel) < 0.001) hStr.bridgeVel = 0;
+      }
+
+      if (hStr.bridgeVel !== 0) {
+        const nextT = Math.max(0.15, Math.min(0.85, hStr.bridgeT + hStr.bridgeVel * dt));
+        if (nextT === 0.15 || nextT === 0.85) hStr.bridgeVel = 0;
+        hStr.bridgeT = nextT;
         syncStringSections(hStr);
         hStr.bridgeGlow = 1;
         for (const sec of hStr.sections) {
@@ -1469,14 +1517,15 @@
         ctx.fill();
 
         // Live pitch & key control badge on the bridge
+        const isSelected = hStr.id === activeBridgeIdx;
         ctx.shadowBlur = 0;
-        ctx.fillStyle = 'rgba(255, 235, 190, 0.92)';
+        ctx.fillStyle = isSelected ? '#ffd166' : 'rgba(255, 235, 190, 0.92)';
         ctx.font = '700 10.5px "Segoe UI", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(`${Math.round(getHorizontalStringFreq(hStr))} Hz`, bx, by - 21);
-        ctx.fillStyle = 'rgba(215, 195, 240, 0.78)';
+        ctx.fillStyle = isSelected ? '#ffe599' : 'rgba(215, 195, 240, 0.78)';
         ctx.font = '600 9.5px "Segoe UI", sans-serif';
-        ctx.fillText(hStr.keysLabel, bx, by + 24);
+        ctx.fillText(isSelected ? '← / → • Space' : hStr.keysLabel, bx, by + 24);
         ctx.restore();
       }
     }
