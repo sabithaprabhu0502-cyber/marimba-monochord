@@ -573,6 +573,19 @@
       }
     }
 
+    // Check if user clicked a coloured monochord node
+    for (const node of monochordNodes) {
+      const hStr = horizontalStrings[node.stringIdx];
+      if (!hStr) continue;
+      const nx = hStr.x1 + node.t * (hStr.x2 - hStr.x1);
+      if (Math.hypot(pos.x - nx, pos.y - hStr.y) <= 22) {
+        node.pulse = 1;
+        pluckHorizontalString(hStr, nx, 1.15);
+        spawnFloatingText(nx, hStr.y - 26, `${node.label}`, node.color);
+        return;
+      }
+    }
+
     // Check if user plucked a horizontal monochord string
     for (const hStr of horizontalStrings) {
       if (pos.x >= hStr.x1 - 14 && pos.x <= hStr.x2 + 14 && Math.abs(pos.y - hStr.y) < 22) {
@@ -732,6 +745,17 @@
 
       timpani.dip *= Math.exp(-9 * dt);
       timpani.glow = Math.max(0, timpani.glow - dt * 2.4);
+
+      // Coloured charged monochord nodes update & bridge proximity resonance
+      for (const node of monochordNodes) {
+        node.pulse = Math.max(0, node.pulse - dt * 2.0);
+        const hStr = horizontalStrings[node.stringIdx];
+        if (hStr && Math.abs(hStr.bridgeT - node.t) < 0.018 && node.pulse < 0.25) {
+          node.pulse = 1;
+          const nx = hStr.x1 + node.t * (hStr.x2 - hStr.x1);
+          spawnRing(nx, hStr.y, node.color, 55);
+        }
+      }
 
       // Visual effects update
       for (let i = rings.length - 1; i >= 0; i--) {
@@ -1201,6 +1225,76 @@
       }
     }
 
+    function drawMonochordNodes() {
+      for (const node of monochordNodes) {
+        const hStr = horizontalStrings[node.stringIdx];
+        if (!hStr) continue;
+        const nx = Math.round(hStr.x1 + node.t * (hStr.x2 - hStr.x1));
+        const ny = hStr.y;
+        const pct = Math.round(node.t * 100);
+        const radius = 14 + node.pulse * 4;
+
+        ctx.save();
+        // Outer coloured charge aura
+        const aura = ctx.createRadialGradient(nx, ny, 4, nx, ny, radius + 16);
+        aura.addColorStop(0, node.glowColor);
+        aura.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(nx, ny, radius + 16, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rotating dashed electric field ring
+        ctx.save();
+        ctx.translate(nx, ny);
+        ctx.rotate(time * (node.id === 'pos' ? 1.4 : -1.4));
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = node.color;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius + 6, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // Solid coloured node orb
+        ctx.shadowColor = node.color;
+        ctx.shadowBlur = 14 + node.pulse * 12;
+        ctx.fillStyle = node.color;
+        ctx.beginPath();
+        ctx.arc(nx, ny, radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#fff7e6';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Charge identity symbol inside the node (+Q / -Q)
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#0f081a';
+        ctx.font = '900 12px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(node.charge, nx, ny + 0.5);
+
+        // Clear position & charge identity badge below the node
+        const badgeW = 136;
+        const badgeH = 20;
+        const badgeY = ny + radius + 10;
+        ctx.fillStyle = 'rgba(16, 9, 28, 0.88)';
+        ctx.strokeStyle = node.color;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.roundRect(nx - badgeW / 2, badgeY, badgeW, badgeH, 999);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#fff6e8';
+        ctx.font = '700 10.5px "Segoe UI", sans-serif';
+        ctx.fillText(`${node.charge} • x:${nx} (${pct}%)`, nx, badgeY + badgeH / 2 + 0.5);
+        ctx.restore();
+      }
+    }
+
     function drawWoodenPlatforms() {
       for (const plat of platforms) {
         const cx = plat.x + plat.w / 2;
@@ -1445,6 +1539,7 @@
       drawAmphitheaterBackground();
       drawMonochordStrings();
       drawHorizontalMonochordStrings();
+      drawMonochordNodes();
       drawTimpaniFloor();
       drawWoodenPlatforms();
       if (gameState === 'playing') {
