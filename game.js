@@ -360,6 +360,7 @@
     targetIdx: 0,
     completedCount: 0,
     introAccuracies: [],
+    allAccuracies: [],
     introCompletedShown: false,
     matched: false,
     celebrateTimer: 0,
@@ -819,6 +820,7 @@
     ratioChallenge.stringIdx = TARGET_RATIOS[0].stringIdx;
     ratioChallenge.completedCount = 0;
     ratioChallenge.introAccuracies = [];
+    ratioChallenge.allAccuracies = [];
     ratioChallenge.introCompletedShown = false;
     ratioChallenge.matched = false;
     ratioChallenge.celebrateTimer = 0;
@@ -836,6 +838,7 @@
     titleOverlay.classList.add('hidden');
     gameoverOverlay.classList.add('hidden');
     document.getElementById('intro-complete-overlay').classList.add('hidden');
+    document.getElementById('victory-overlay').classList.add('hidden');
     hudEl.classList.remove('hidden');
     sound.startBackgroundMusic();
     if (gameMode === 'performance') {
@@ -848,9 +851,20 @@
     hudEl.classList.add('hidden');
     gameoverOverlay.classList.add('hidden');
     document.getElementById('intro-complete-overlay').classList.add('hidden');
+    document.getElementById('victory-overlay').classList.add('hidden');
     instructionsView.classList.add('hidden');
     startMainView.classList.remove('hidden');
     titleOverlay.classList.remove('hidden');
+  }
+
+  function triggerVictory() {
+    gameState = 'victory';
+    sound.stopBackgroundMusic();
+    const list = ratioChallenge.allAccuracies;
+    const avgAcc = list.length ? Math.round(list.reduce((a, b) => a + b, 0) / list.length) : 100;
+    document.getElementById('victory-score').textContent = score.toLocaleString();
+    document.getElementById('victory-accuracy').textContent = `${avgAcc}%`;
+    document.getElementById('victory-overlay').classList.remove('hidden');
   }
 
   function triggerGameOver() {
@@ -1097,6 +1111,11 @@
   });
   document.getElementById('btn-menu').addEventListener('click', showStartScreen);
   document.getElementById('btn-gameover-menu').addEventListener('click', showStartScreen);
+  document.getElementById('btn-victory-menu').addEventListener('click', showStartScreen);
+  document.getElementById('btn-victory-restart').addEventListener('click', () => {
+    const startMov = selectedLevel === 'jam' ? 1 : parseInt(selectedLevel, 10) || 1;
+    startGame(gameMode, gameMode === 'performance' ? startMov : 1);
+  });
   document.getElementById('btn-intro-continue').addEventListener('click', () => {
     document.getElementById('intro-complete-overlay').classList.add('hidden');
     ratioChallenge.targetIdx = (ratioChallenge.targetIdx + 1) % TARGET_RATIOS.length;
@@ -1237,6 +1256,7 @@
         ratioChallenge.matched = true;
         ratioChallenge.celebrateTimer = 1.4;
         ratioChallenge.completedCount++;
+        ratioChallenge.allAccuracies.push(check.accuracy);
         if (ratioChallenge.completedCount <= 3) {
           ratioChallenge.introAccuracies.push(check.accuracy);
         }
@@ -1269,6 +1289,10 @@
             document.getElementById('intro-final-accuracy').textContent = `${avgAcc}%`;
             document.getElementById('intro-complete-overlay').classList.remove('hidden');
             gameState = 'intro_complete';
+            return;
+          }
+          if (ratioChallenge.targetIdx === TARGET_RATIOS.length - 1) {
+            triggerVictory();
             return;
           }
           ratioChallenge.targetIdx = (ratioChallenge.targetIdx + 1) % TARGET_RATIOS.length;

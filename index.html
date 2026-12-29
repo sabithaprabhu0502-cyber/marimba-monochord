@@ -146,6 +146,29 @@
       </div>
     </div>
 
+    <!-- Victory Overlay (Final Challenge Complete) -->
+    <div id="victory-overlay" class="overlay hidden">
+      <div class="overlay-card amphitheater-card">
+        <div class="emblem">👑</div>
+        <h2 class="game-title">GRAND VICTORY!</h2>
+        <p class="game-subtitle">You conquered the Percussion Amphitheater</p>
+        <div class="stats-row" style="grid-template-columns: repeat(2, 1fr);">
+          <div class="stat-box">
+            <span class="label">FINAL SCORE</span>
+            <span id="victory-score" class="value">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="label">ACCURACY</span>
+            <span id="victory-accuracy" class="value">100%</span>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="btn-victory-restart" class="primary-btn">↻ Restart Game</button>
+          <button id="btn-victory-menu" class="secondary-btn">Stage Menu</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Encore / Game Over Overlay -->
     <div id="gameover-overlay" class="overlay hidden">
       <div class="overlay-card amphitheater-card">
