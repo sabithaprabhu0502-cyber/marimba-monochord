@@ -228,6 +228,7 @@
   };
   let jumpBuffer = 0;
   let activeBridgeIdx = 0;
+  let activeBridgeSubIdx = 0;
 
   const NODE_RADIUS = 14;
   const BRIDGE_HALF_W = 12;
@@ -276,8 +277,8 @@
     };
   });
 
-  // Three prominent horizontal vibrating monochord strings with visible endpoints & movable bridges
-  const createHorizontalString = (id, x1, x2, y, note, bridgeT, keysLabel, rightColor) => ({
+  // Three prominent horizontal vibrating monochord strings, each with 2 independent movable bridges (6 bridges total)
+  const createHorizontalString = (id, x1, x2, y, note, bAT, bBT, keysLabel, midColor, rightColor) => ({
     id,
     x1,
     x2,
@@ -285,21 +286,23 @@
     note,
     phase: id * 1.4,
     cooldown: 0,
-    bridgeT,
-    bridgeVel: 0,
-    bridgeGlow: 0,
     slideCooldown: 0,
     keysLabel,
+    bridges: [
+      { id: 0, label: 'A', t: bAT, vel: 0, glow: 0, numKey: id * 2 + 1 },
+      { id: 1, label: 'B', t: bBT, vel: 0, glow: 0, numKey: id * 2 + 2 }
+    ],
     sections: [
-      { id: 0, label: 'L', startT: 0, endT: bridgeT, amp: 4, glow: 0.25, pulseT: bridgeT * 0.4, pulseDir: 1, color: note.color },
-      { id: 1, label: 'R', startT: bridgeT, endT: 1, amp: 2.5, glow: 0.18, pulseT: bridgeT + (1 - bridgeT) * 0.5, pulseDir: -1, color: rightColor }
+      { id: 0, label: 'L', startT: 0, endT: bAT, amp: 4, glow: 0.25, pulseT: bAT * 0.4, pulseDir: 1, color: note.color },
+      { id: 1, label: 'M', startT: bAT, endT: bBT, amp: 3, glow: 0.2, pulseT: (bAT + bBT) * 0.5, pulseDir: -1, color: midColor },
+      { id: 2, label: 'R', startT: bBT, endT: 1, amp: 2.5, glow: 0.18, pulseT: bBT + (1 - bBT) * 0.5, pulseDir: 1, color: rightColor }
     ]
   });
 
   const horizontalStrings = [
-    createHorizontalString(0, 120, 1160, 205, SCALE[5], 0.5, 'Q / E', '#ffb703'), // C5
-    createHorizontalString(1, 165, 1115, 275, SCALE[2], 0.5, 'Z / C', '#ff8fab'), // E4
-    createHorizontalString(2, 220, 1060, 142, SCALE[8], 0.5, '↑ / ↓', '#72efdd')  // G5
+    createHorizontalString(0, 120, 1160, 205, SCALE[5], 0.36, 0.72, 'Q/E', '#ffb703', '#fb8500'), // C5
+    createHorizontalString(1, 165, 1115, 275, SCALE[2], 0.34, 0.70, 'Z/C', '#ff8fab', '#f15bb5'), // E4
+    createHorizontalString(2, 220, 1060, 142, SCALE[8], 0.38, 0.74, '5/6', '#72efdd', '#4cc9f0')  // G5
   ];
 
   // Mathematical Ratio Calculation & Verification System (starts with 3 Introductory Challenges)
@@ -508,31 +511,41 @@
   }
 
   function syncStringSections(hStr) {
+    const b0 = hStr.bridges[0];
+    const b1 = hStr.bridges[1];
+    b0.t = Math.max(0.12, Math.min(b1.t - 0.12, b0.t));
+    b1.t = Math.min(0.88, Math.max(b0.t + 0.12, b1.t));
+
     hStr.sections[0].startT = 0;
-    hStr.sections[0].endT = hStr.bridgeT;
-    hStr.sections[1].startT = hStr.bridgeT;
-    hStr.sections[1].endT = 1;
+    hStr.sections[0].endT = b0.t;
+    hStr.sections[1].startT = b0.t;
+    hStr.sections[1].endT = b1.t;
+    hStr.sections[2].startT = b1.t;
+    hStr.sections[2].endT = 1;
+
     for (const sec of hStr.sections) {
       sec.pulseT = Math.max(sec.startT, Math.min(sec.endT, sec.pulseT));
     }
   }
 
   function getSectionAtT(hStr, t) {
-    return t <= hStr.bridgeT ? hStr.sections[0] : hStr.sections[1];
+    if (t <= hStr.bridges[0].t) return hStr.sections[0];
+    if (t <= hStr.bridges[1].t) return hStr.sections[1];
+    return hStr.sections[2];
   }
 
   function getSectionFreq(hStr, section) {
-    const lenRatio = Math.max(0.15, section.endT - section.startT);
+    const lenRatio = Math.max(0.12, section.endT - section.startT);
     return hStr.note.freq * (0.5 / lenRatio);
   }
 
-  function getHorizontalStringFreq(hStr) {
-    return getSectionFreq(hStr, hStr.sections[0]);
+  function getHorizontalStringFreq(hStr, bridgeIdx = 0) {
+    return getSectionFreq(hStr, hStr.sections[bridgeIdx]);
   }
 
   function calculateStringRatio(hStr) {
-    const leftLen = hStr.sections[0].endT - hStr.sections[0].startT;
-    const rightLen = hStr.sections[1].endT - hStr.sections[1].startT;
+    const leftLen = hStr.bridges[0].t;
+    const rightLen = 1 - leftLen;
     const decimalRatio = leftLen / Math.max(0.001, rightLen);
 
     // Find closest small-integer ratio a:b (1..6) for mathematical display
@@ -614,39 +627,40 @@
       }
     }
 
-    // 2. Node <-> Bridge collisions on each rail
+    // 2. Node <-> Bridge collisions on each rail (checks all movable bridges)
     for (const node of monochordNodes) {
       const rail = horizontalStrings[node.stringIdx];
       if (!rail) continue;
       const railLen = rail.x2 - rail.x1;
-      const nx = rail.x1 + node.t * railLen;
-      const bx = rail.x1 + rail.bridgeT * railLen;
-      const minDist = NODE_RADIUS + BRIDGE_HALF_W + 2;
-      const diff = nx - bx;
+      for (const br of rail.bridges) {
+        const nx = rail.x1 + node.t * railLen;
+        const bx = rail.x1 + br.t * railLen;
+        const minDist = NODE_RADIUS + BRIDGE_HALF_W + 2;
+        const diff = nx - bx;
 
-      if (Math.abs(diff) < minDist) {
-        const dir = diff >= 0 ? 1 : -1;
-        const pushedNodeX = bx + dir * minDist;
-        const minX = rail.x1 + RAIL_ENDPOINT_PAD;
-        const maxX = rail.x2 - RAIL_ENDPOINT_PAD;
+        if (Math.abs(diff) < minDist) {
+          const dir = diff >= 0 ? 1 : -1;
+          const pushedNodeX = bx + dir * minDist;
+          const minX = rail.x1 + RAIL_ENDPOINT_PAD;
+          const maxX = rail.x2 - RAIL_ENDPOINT_PAD;
 
-        if (pushedNodeX >= minX && pushedNodeX <= maxX) {
-          node.t = (pushedNodeX - rail.x1) / railLen;
-        } else {
-          // Node is pinned against rail endpoint; push bridge back so neither overlaps
-          const clampedNodeX = Math.max(minX, Math.min(maxX, pushedNodeX));
-          node.t = (clampedNodeX - rail.x1) / railLen;
-          const clampedBridgeX = clampedNodeX - dir * minDist;
-          rail.bridgeT = Math.max(0.15, Math.min(0.85, (clampedBridgeX - rail.x1) / railLen));
-          syncStringSections(rail);
-        }
+          if (pushedNodeX >= minX && pushedNodeX <= maxX) {
+            node.t = (pushedNodeX - rail.x1) / railLen;
+          } else {
+            const clampedNodeX = Math.max(minX, Math.min(maxX, pushedNodeX));
+            node.t = (clampedNodeX - rail.x1) / railLen;
+            const clampedBridgeX = clampedNodeX - dir * minDist;
+            br.t = Math.max(0.12, Math.min(0.88, (clampedBridgeX - rail.x1) / railLen));
+            syncStringSections(rail);
+          }
 
-        node.pulse = 1;
-        rail.bridgeGlow = 1;
-        if (node.hitCooldown <= 0) {
-          node.hitCooldown = 0.22;
-          spawnRing(bx, rail.y, node.color, 48);
-          sound.playString(getHorizontalStringFreq(rail), 0.4);
+          node.pulse = 1;
+          br.glow = 1;
+          if (node.hitCooldown <= 0) {
+            node.hitCooldown = 0.22;
+            spawnRing(bx, rail.y, node.color, 48);
+            sound.playString(getHorizontalStringFreq(rail, br.id), 0.4);
+          }
         }
       }
     }
@@ -808,14 +822,29 @@
       if (gameState === 'playing') e.preventDefault();
     }
     if (e.code === 'ArrowUp' && gameState === 'playing') {
-      activeBridgeIdx = (activeBridgeIdx - 1 + horizontalStrings.length) % horizontalStrings.length;
-      horizontalStrings[activeBridgeIdx].bridgeGlow = 1;
+      const flatIdx = (activeBridgeIdx * 2 + activeBridgeSubIdx + 5) % 6;
+      activeBridgeIdx = Math.floor(flatIdx / 2);
+      activeBridgeSubIdx = flatIdx % 2;
+      horizontalStrings[activeBridgeIdx].bridges[activeBridgeSubIdx].glow = 1;
       e.preventDefault();
     }
     if (e.code === 'ArrowDown' && gameState === 'playing') {
-      activeBridgeIdx = (activeBridgeIdx + 1) % horizontalStrings.length;
-      horizontalStrings[activeBridgeIdx].bridgeGlow = 1;
+      const flatIdx = (activeBridgeIdx * 2 + activeBridgeSubIdx + 1) % 6;
+      activeBridgeIdx = Math.floor(flatIdx / 2);
+      activeBridgeSubIdx = flatIdx % 2;
+      horizontalStrings[activeBridgeIdx].bridges[activeBridgeSubIdx].glow = 1;
       e.preventDefault();
+    }
+    if (e.code === 'Tab' && gameState === 'playing') {
+      activeBridgeSubIdx = activeBridgeSubIdx === 0 ? 1 : 0;
+      horizontalStrings[activeBridgeIdx].bridges[activeBridgeSubIdx].glow = 1;
+      e.preventDefault();
+    }
+    if (/^Digit[1-6]$/.test(e.code) && gameState === 'playing') {
+      const idx = parseInt(e.code.replace('Digit', ''), 10) - 1;
+      activeBridgeIdx = Math.floor(idx / 2);
+      activeBridgeSubIdx = idx % 2;
+      horizontalStrings[activeBridgeIdx].bridges[activeBridgeSubIdx].glow = 1;
     }
     if (e.code === 'KeyQ') keys.bridge0Left = true;
     if (e.code === 'KeyE') keys.bridge0Right = true;
@@ -824,7 +853,8 @@
     if (e.code === 'Space') {
       if (gameState === 'playing' && !e.repeat) {
         const activeStr = horizontalStrings[activeBridgeIdx];
-        const bx = activeStr.x1 + activeStr.bridgeT * (activeStr.x2 - activeStr.x1);
+        const activeBr = activeStr.bridges[activeBridgeSubIdx];
+        const bx = activeStr.x1 + activeBr.t * (activeStr.x2 - activeStr.x1);
         pluckHorizontalString(activeStr, bx - 30, 1.05);
       }
       if (!keys.jump) jumpBuffer = 0.16;
@@ -878,6 +908,20 @@
         pluckHorizontalString(hStr, nx, 1.15);
         spawnFloatingText(nx, hStr.y - 26, `${node.label}`, node.color);
         return;
+      }
+    }
+
+    // Check if user clicked any movable bridge to select it independently
+    for (const hStr of horizontalStrings) {
+      for (const br of hStr.bridges) {
+        const bx = hStr.x1 + br.t * (hStr.x2 - hStr.x1);
+        if (Math.hypot(pos.x - bx, pos.y - hStr.y) <= 20) {
+          activeBridgeIdx = hStr.id;
+          activeBridgeSubIdx = br.id;
+          br.glow = 1;
+          sound.playMarimba(getHorizontalStringFreq(hStr, br.id), 0.55);
+          return;
+        }
       }
     }
 
@@ -1040,50 +1084,55 @@
       str.cooldown = Math.max(0, str.cooldown - dt);
     }
 
-    // Horizontal monochord strings: smooth velocity-damped bridge movement & section vibration
+    // Horizontal monochord strings: smooth velocity-damped independent movement for all bridges
     const bridgeAccel = 3.4;
     const maxBridgeSpeed = 0.56;
     for (const hStr of horizontalStrings) {
-      let inputDir = 0;
-      if (gameState === 'playing') {
-        if (hStr.id === activeBridgeIdx) {
-          if (keys.arrowLeft) inputDir -= 1;
-          if (keys.arrowRight) inputDir += 1;
+      let movedAny = false;
+      for (const br of hStr.bridges) {
+        let inputDir = 0;
+        if (gameState === 'playing') {
+          if (hStr.id === activeBridgeIdx && br.id === activeBridgeSubIdx) {
+            if (keys.arrowLeft) inputDir -= 1;
+            if (keys.arrowRight) inputDir += 1;
+          }
+          if (hStr.id === 0 && br.id === 0) {
+            if (keys.bridge0Left) inputDir -= 1;
+            if (keys.bridge0Right) inputDir += 1;
+          } else if (hStr.id === 1 && br.id === 0) {
+            if (keys.bridge1Left) inputDir -= 1;
+            if (keys.bridge1Right) inputDir += 1;
+          }
         }
-        if (hStr.id === 0) {
-          if (keys.bridge0Left) inputDir -= 1;
-          if (keys.bridge0Right) inputDir += 1;
+
+        if (inputDir !== 0) {
+          br.vel += Math.sign(inputDir) * bridgeAccel * dt;
+          br.vel = Math.max(-maxBridgeSpeed, Math.min(maxBridgeSpeed, br.vel));
         } else {
-          if (keys.bridge1Left) inputDir -= 1;
-          if (keys.bridge1Right) inputDir += 1;
+          br.vel *= Math.exp(-15 * dt);
+          if (Math.abs(br.vel) < 0.001) br.vel = 0;
         }
+
+        if (br.vel !== 0) {
+          br.t += br.vel * dt;
+          br.glow = 1;
+          movedAny = true;
+        }
+        br.glow = Math.max(0, br.glow - dt * 2.2);
       }
 
-      if (inputDir !== 0) {
-        hStr.bridgeVel += Math.sign(inputDir) * bridgeAccel * dt;
-        hStr.bridgeVel = Math.max(-maxBridgeSpeed, Math.min(maxBridgeSpeed, hStr.bridgeVel));
-      } else {
-        hStr.bridgeVel *= Math.exp(-15 * dt);
-        if (Math.abs(hStr.bridgeVel) < 0.001) hStr.bridgeVel = 0;
-      }
-
-      if (hStr.bridgeVel !== 0) {
-        const nextT = Math.max(0.15, Math.min(0.85, hStr.bridgeT + hStr.bridgeVel * dt));
-        if (nextT === 0.15 || nextT === 0.85) hStr.bridgeVel = 0;
-        hStr.bridgeT = nextT;
+      if (movedAny) {
         syncStringSections(hStr);
-        hStr.bridgeGlow = 1;
         for (const sec of hStr.sections) {
           sec.amp = Math.max(sec.amp, 8);
           sec.glow = Math.max(sec.glow, 0.7);
         }
         if (hStr.slideCooldown <= 0) {
-          sound.playMarimba(getHorizontalStringFreq(hStr), 0.42);
+          sound.playMarimba(getHorizontalStringFreq(hStr, activeBridgeSubIdx), 0.42);
           hStr.slideCooldown = 0.13;
         }
       }
 
-      hStr.bridgeGlow = Math.max(0, hStr.bridgeGlow - dt * 2.2);
       hStr.cooldown = Math.max(0, hStr.cooldown - dt);
       hStr.slideCooldown = Math.max(0, hStr.slideCooldown - dt);
 
@@ -1120,8 +1169,8 @@
         if (ratioChallenge.completedCount <= 3) {
           ratioChallenge.introAccuracies.push(check.accuracy);
         }
-        const bx = activeStr.x1 + activeStr.bridgeT * (activeStr.x2 - activeStr.x1);
-        sound.playMarimbaArpeggio(getHorizontalStringFreq(activeStr), 1.0);
+        const bx = activeStr.x1 + activeStr.bridges[0].t * (activeStr.x2 - activeStr.x1);
+        sound.playMarimbaArpeggio(getHorizontalStringFreq(activeStr, 0), 1.0);
         spawnRing(bx, activeStr.y, '#38d399', 110);
         spawnBurst(bx, activeStr.y, '#38d399', 16);
         const bonus = gameMode === 'performance' ? 250 * combo : 250;
@@ -1206,13 +1255,15 @@
                 sec.amp = Math.max(0.5, sec.amp * Math.exp(-12 * dt));
                 sec.glow = Math.max(0.05, sec.glow - dt * 3);
               }
-              // Interfere with bridge adjustment if near the bridge
-              const bx = hStr.x1 + hStr.bridgeT * (hStr.x2 - hStr.x1);
-              if (Math.abs(d.x - bx) < d.r + BRIDGE_HALF_W + 18) {
-                hStr.dampened = true;
-                hStr.bridgeVel *= 0.55;
-                hStr.bridgeT = Math.max(0.15, Math.min(0.85, hStr.bridgeT + Math.sign(d.vx) * 0.14 * dt));
-                syncStringSections(hStr);
+              // Interfere with any movable bridge near the dampener
+              for (const br of hStr.bridges) {
+                const bx = hStr.x1 + br.t * (hStr.x2 - hStr.x1);
+                if (Math.abs(d.x - bx) < d.r + BRIDGE_HALF_W + 18) {
+                  hStr.dampened = true;
+                  br.vel *= 0.55;
+                  br.t += Math.sign(d.vx) * 0.14 * dt;
+                  syncStringSections(hStr);
+                }
               }
             }
           }
@@ -1744,42 +1795,44 @@
           ctx.restore();
         });
 
-        // Movable Bridge between the two endpoints
-        const bx = hStr.x1 + hStr.bridgeT * len;
-        const by = hStr.y;
-        ctx.save();
-        ctx.shadowColor = hStr.note.color;
-        ctx.shadowBlur = 8 + 14 * hStr.bridgeGlow;
+        // Multiple Movable Bridges between the two endpoints
+        for (const br of hStr.bridges) {
+          const bx = hStr.x1 + br.t * len;
+          const by = hStr.y;
+          const isSelected = hStr.id === activeBridgeIdx && br.id === activeBridgeSubIdx;
+          ctx.save();
+          ctx.shadowColor = isSelected ? '#ffd166' : hStr.note.color;
+          ctx.shadowBlur = (isSelected ? 14 : 8) + 14 * br.glow;
 
-        // Carved rosewood & brass pyramidal bridge
-        ctx.fillStyle = '#8c3d20';
-        ctx.strokeStyle = hStr.bridgeGlow > 0.1 ? hStr.note.color : '#ffd166';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(bx, by - 14);
-        ctx.lineTo(bx + 12, by + 13);
-        ctx.lineTo(bx - 12, by + 13);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
+          // Carved rosewood & brass pyramidal bridge
+          ctx.fillStyle = isSelected ? '#a84b26' : '#8c3d20';
+          ctx.strokeStyle = isSelected ? '#ffffff' : br.glow > 0.1 ? hStr.note.color : '#ffd166';
+          ctx.lineWidth = isSelected ? 2.4 : 1.8;
+          ctx.beginPath();
+          ctx.moveTo(bx, by - 14);
+          ctx.lineTo(bx + 12, by + 13);
+          ctx.lineTo(bx - 12, by + 13);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
 
-        // Bridge string saddle node
-        ctx.fillStyle = '#ffe599';
-        ctx.beginPath();
-        ctx.arc(bx, by, 4, 0, Math.PI * 2);
-        ctx.fill();
+          // Bridge string saddle node
+          ctx.fillStyle = '#ffe599';
+          ctx.beginPath();
+          ctx.arc(bx, by, 4, 0, Math.PI * 2);
+          ctx.fill();
 
-        // Live pitch & key control badge on the bridge
-        const isSelected = hStr.id === activeBridgeIdx;
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = isSelected ? '#ffd166' : 'rgba(255, 235, 190, 0.92)';
-        ctx.font = '700 10.5px "Segoe UI", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(`${Math.round(getHorizontalStringFreq(hStr))} Hz`, bx, by - 21);
-        ctx.fillStyle = isSelected ? '#ffe599' : 'rgba(215, 195, 240, 0.78)';
-        ctx.font = '600 9.5px "Segoe UI", sans-serif';
-        ctx.fillText(isSelected ? '← / → • Space' : hStr.keysLabel, bx, by + 24);
-        ctx.restore();
+          // Live pitch & key control badge on each bridge
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = isSelected ? '#ffd166' : 'rgba(255, 235, 190, 0.92)';
+          ctx.font = '700 10px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`#${br.numKey} • ${Math.round(getHorizontalStringFreq(hStr, br.id))} Hz`, bx, by - 21);
+          ctx.fillStyle = isSelected ? '#ffe599' : 'rgba(215, 195, 240, 0.72)';
+          ctx.font = '600 9.5px "Segoe UI", sans-serif';
+          ctx.fillText(isSelected ? '← / → • Space' : `Key ${br.numKey}`, bx, by + 24);
+          ctx.restore();
+        }
       }
     }
 
