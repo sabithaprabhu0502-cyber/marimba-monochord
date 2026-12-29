@@ -209,7 +209,7 @@
   const keys = { left: false, right: false, jump: false };
   let jumpBuffer = 0;
 
-  // Background Monochord Strings (9 resonant strings across the amphitheater)
+  // Background Monochord Strings (9 vertical resonant strings across the amphitheater)
   const strings = SCALE.map((note, i) => {
     const x = 180 + i * 115;
     return {
@@ -224,6 +224,36 @@
       cooldown: 0
     };
   });
+
+  // Two prominent horizontal vibrating monochord strings with visible endpoints
+  const horizontalStrings = [
+    {
+      id: 0,
+      x1: 120,
+      x2: 1160,
+      y: 205,
+      note: SCALE[5], // C5
+      amp: 4,
+      phase: 0,
+      glow: 0.25,
+      cooldown: 0,
+      pulseT: 0.2,
+      pulseDir: 1
+    },
+    {
+      id: 1,
+      x1: 165,
+      x2: 1115,
+      y: 275,
+      note: SCALE[2], // E4
+      amp: 3.5,
+      phase: 1.4,
+      glow: 0.25,
+      cooldown: 0,
+      pulseT: 0.8,
+      pulseDir: -1
+    }
+  ];
 
   // Wooden Marimba Platforms arranged in a playable amphitheater arc
   const PLATFORM_LAYOUT = [
@@ -351,6 +381,19 @@
     spawnBurst(str.x, midY, str.note.color, 7);
   }
 
+  function pluckHorizontalString(hStr, hitX = (hStr.x1 + hStr.x2) / 2, intensity = 1) {
+    if (hStr.cooldown > 0) return;
+    hStr.amp = 22 * intensity;
+    hStr.glow = 1;
+    hStr.cooldown = 0.16;
+    const clampedX = Math.max(hStr.x1, Math.min(hStr.x2, hitX));
+    hStr.pulseT = (clampedX - hStr.x1) / (hStr.x2 - hStr.x1);
+    sound.playString(hStr.note.freq, intensity);
+    notesPlayed++;
+    spawnRing(clampedX, hStr.y, hStr.note.color, 75);
+    spawnBurst(clampedX, hStr.y, hStr.note.color, 9);
+  }
+
   function spawnTargetNote() {
     if (targetNotes.length >= 4) return;
     const plat = platforms[Math.floor(Math.random() * platforms.length)];
@@ -469,7 +512,15 @@
       }
     }
 
-    // Check if user plucked a monochord string
+    // Check if user plucked a horizontal monochord string
+    for (const hStr of horizontalStrings) {
+      if (pos.x >= hStr.x1 - 14 && pos.x <= hStr.x2 + 14 && Math.abs(pos.y - hStr.y) < 22) {
+        pluckHorizontalString(hStr, pos.x, 1.05);
+        return;
+      }
+    }
+
+    // Check if user plucked a vertical monochord string
     let closestStr = null;
     let minDist = 26;
     for (const str of strings) {
