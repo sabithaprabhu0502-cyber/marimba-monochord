@@ -305,6 +305,22 @@
     createHorizontalString(2, 220, 1060, 142, SCALE[8], 0.38, 0.74, '5/6', '#72efdd', '#4cc9f0')  // G5
   ];
 
+  // Progressive String Arrangements unlocked as the player advances
+  const STRING_ARRANGEMENTS = [
+    { name: 'Classical Triad', ys: [205, 275, 142], notes: [SCALE[5], SCALE[2], SCALE[8]] },
+    { name: 'Pentatonic Cascade', ys: [185, 255, 315], notes: [SCALE[6], SCALE[3], SCALE[1]] },
+    { name: 'Harmonic Inversion', ys: [295, 215, 148], notes: [SCALE[7], SCALE[4], SCALE[0]] }
+  ];
+
+  function applyStringArrangement(stageIdx) {
+    const arr = STRING_ARRANGEMENTS[stageIdx % STRING_ARRANGEMENTS.length];
+    horizontalStrings.forEach((hStr, idx) => {
+      hStr.y = arr.ys[idx];
+      hStr.note = arr.notes[idx];
+      hStr.sections[0].color = arr.notes[idx].color;
+    });
+  }
+
   // Mathematical Ratio Calculation & Verification System (3 Intro Challenges + Advanced Divisions)
   const TARGET_RATIOS = [
     { a: 2, b: 1, name: '2:1', interval: 'Octave Split', introTitle: 'INTRO CHALLENGE 1 OF 3', stringIdx: 0 },
@@ -1237,6 +1253,9 @@
           ratioChallenge.stringIdx = nextTarget.stringIdx;
           activeBridgeIdx = nextTarget.stringIdx;
           ratioChallenge.introBannerTimer = 2.4;
+          if (ratioChallenge.completedCount % 3 === 0) {
+            applyStringArrangement(Math.floor(ratioChallenge.completedCount / 3));
+          }
         }
       }
     }
@@ -1266,7 +1285,9 @@
         }
       }
 
-      d.x += d.vx * (d.stunTimer > 0 ? 0.35 : 1) * dt;
+      // Gradually increase moving dampener speed with player progression
+      const speedMult = 1 + Math.min(1.2, (movement - 1) * 0.14 + ratioChallenge.completedCount * 0.08);
+      d.x += d.vx * speedMult * (d.stunTimer > 0 ? 0.35 : 1) * dt;
       d.y = d.baseY + Math.sin(time * 1.4 + d.phase) * 72;
 
       if (d.x < 140) {
