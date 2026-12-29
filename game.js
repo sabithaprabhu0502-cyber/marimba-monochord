@@ -281,6 +281,25 @@
     createHorizontalString(1, 165, 1115, 275, SCALE[2], 0.5, 'Z / C', '#ff8fab')  // E4
   ];
 
+  // Mathematical Ratio Calculation & Verification System
+  const TARGET_RATIOS = [
+    { a: 2, b: 1, name: '2:1', interval: 'Octave Split' },
+    { a: 1, b: 3, name: '1:3', interval: 'Double Octave' },
+    { a: 1, b: 2, name: '1:2', interval: 'Fourth / Octave' },
+    { a: 3, b: 2, name: '3:2', interval: 'Perfect Fifth' },
+    { a: 3, b: 1, name: '3:1', interval: 'Double Octave' },
+    { a: 2, b: 3, name: '2:3', interval: 'Perfect Fourth' },
+    { a: 1, b: 1, name: '1:1', interval: 'Unison Midpoint' }
+  ];
+
+  const ratioChallenge = {
+    stringIdx: 0,
+    targetIdx: 0,
+    matched: false,
+    celebrateTimer: 0,
+    tolerance: 0.015
+  };
+
   // Wooden Marimba Platforms arranged in a playable amphitheater arc
   const PLATFORM_LAYOUT = [
     { x: 105, y: 555, w: 145, h: 24, noteIdx: 0 }, // C4
@@ -436,6 +455,52 @@
 
   function getHorizontalStringFreq(hStr) {
     return getSectionFreq(hStr, hStr.sections[0]);
+  }
+
+  function calculateStringRatio(hStr) {
+    const leftLen = hStr.sections[0].endT - hStr.sections[0].startT;
+    const rightLen = hStr.sections[1].endT - hStr.sections[1].startT;
+    const decimalRatio = leftLen / Math.max(0.001, rightLen);
+
+    // Find closest small-integer ratio a:b (1..6) for mathematical display
+    let bestA = 1;
+    let bestB = 1;
+    let minDiff = Infinity;
+    for (let a = 1; a <= 6; a++) {
+      for (let b = 1; b <= 6; b++) {
+        const diff = Math.abs(leftLen - a / (a + b));
+        if (diff < minDiff) {
+          minDiff = diff;
+          bestA = a;
+          bestB = b;
+        }
+      }
+    }
+    const gcd = (x, y) => (y === 0 ? x : gcd(y, x % y));
+    const g = gcd(bestA, bestB);
+
+    return {
+      leftLen,
+      rightLen,
+      decimalRatio,
+      approxA: bestA / g,
+      approxB: bestB / g
+    };
+  }
+
+  function checkRequiredRatio(hStr, target, tolerance = ratioChallenge.tolerance) {
+    const leftLen = hStr.sections[0].endT - hStr.sections[0].startT;
+    const targetT = target.a / (target.a + target.b);
+    const error = Math.abs(leftLen - targetT);
+    const isExact = error <= tolerance;
+    const accuracy = Math.max(0, Math.min(100, Math.round((1 - error / 0.5) * 100)));
+    return {
+      targetT,
+      error,
+      isExact,
+      accuracy,
+      direction: leftLen < targetT ? 'right' : 'left'
+    };
   }
 
   function pluckHorizontalString(hStr, hitX = (hStr.x1 + hStr.x2) / 2, intensity = 1) {
@@ -755,6 +820,36 @@
         } else if (sec.pulseT <= sec.startT) {
           sec.pulseT = sec.startT;
           sec.pulseDir = 1;
+        }
+      }
+    }
+
+    // Mathematical ratio verification check for active target
+    if (gameState === 'playing') {
+      const activeStr = horizontalStrings[ratioChallenge.stringIdx];
+      const target = TARGET_RATIOS[ratioChallenge.targetIdx];
+      const check = checkRequiredRatio(activeStr, target);
+
+      if (check.isExact && !ratioChallenge.matched) {
+        ratioChallenge.matched = true;
+        ratioChallenge.celebrateTimer = 1.6;
+        const bx = activeStr.x1 + activeStr.bridgeT * (activeStr.x2 - activeStr.x1);
+        sound.playMarimba(getHorizontalStringFreq(activeStr), 1.15);
+        spawnRing(bx, activeStr.y, '#38d399', 110);
+        spawnBurst(bx, activeStr.y, '#38d399', 16);
+        const bonus = gameMode === 'performance' ? 250 * combo : 250;
+        if (gameMode === 'performance') {
+          score += bonus;
+          harmony = Math.min(100, harmony + 15);
+          updateHUD();
+        }
+        spawnFloatingText(bx, activeStr.y - 36, `EXACT ${target.name} MATCH! +${bonus}`, '#38d399');
+      } else if (ratioChallenge.matched) {
+        ratioChallenge.celebrateTimer -= dt;
+        if (ratioChallenge.celebrateTimer <= 0) {
+          ratioChallenge.matched = false;
+          ratioChallenge.targetIdx = (ratioChallenge.targetIdx + 1) % TARGET_RATIOS.length;
+          ratioChallenge.stringIdx = (ratioChallenge.stringIdx + 1) % horizontalStrings.length;
         }
       }
     }
@@ -1549,6 +1644,61 @@
       }
     }
 
+    function drawRatioCalculatorPanel() {
+      const hStr = horizontalStrings[ratioChallenge.stringIdx];
+      const target = TARGET_RATIOS[ratioChallenge.targetIdx];
+      const calc = calculateStringRatio(hStr);
+      const check = checkRequiredRatio(hStr, target);
+
+      const pw = 490;
+      const ph = 54;
+      const px = VW / 2 - pw / 2;
+      const py = 58;
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(16, 9, 30, 0.84)';
+      ctx.strokeStyle = check.isExact ? '#38d399' : 'rgba(255, 206, 122, 0.45)';
+      ctx.lineWidth = check.isExact ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      const stringName = ratioChallenge.stringIdx === 0 ? 'UPPER STRING (Q/E)' : 'LOWER STRING (Z/C)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+
+      // Row 1: Target & String Info
+      ctx.fillStyle = '#ffd166';
+      ctx.font = '800 12px "Segoe UI", sans-serif';
+      ctx.fillText(`REQUIRED RATIO: ${target.name}  (${target.interval})`, px + 14, py + 18);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#cbbcd9';
+      ctx.font = '700 11px "Segoe UI", sans-serif';
+      ctx.fillText(stringName, px + pw - 14, py + 18);
+
+      // Row 2: Live Mathematical Calculation & Verification Status
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#f8f1e5';
+      ctx.font = '700 11.5px "Segoe UI", sans-serif';
+      const curStr = `L:R = ${calc.decimalRatio.toFixed(2)}:1 (≈ ${calc.approxA}:${calc.approxB}) • ${Math.round(calc.leftLen * 100)}% / ${Math.round(calc.rightLen * 100)}%`;
+      ctx.fillText(curStr, px + 14, py + 38);
+
+      ctx.textAlign = 'right';
+      if (check.isExact) {
+        ctx.fillStyle = '#38d399';
+        ctx.font = '800 12px "Segoe UI", sans-serif';
+        ctx.fillText('✓ EXACT MATCH!', px + pw - 14, py + 38);
+      } else {
+        const arrow = check.direction === 'right' ? 'Slide →' : '← Slide';
+        ctx.fillStyle = '#ffcf5c';
+        ctx.font = '700 11.5px "Segoe UI", sans-serif';
+        ctx.fillText(`${check.accuracy}% • ${arrow}`, px + pw - 14, py + 38);
+      }
+      ctx.restore();
+    }
+
     function render() {
       ctx.save();
       ctx.fillStyle = '#0d0816';
@@ -1573,6 +1723,7 @@
       if (gameState === 'playing') {
         drawTargetNotes();
         drawPlayer();
+        drawRatioCalculatorPanel();
       }
       drawFX();
 
