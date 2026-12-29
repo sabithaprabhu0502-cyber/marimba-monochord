@@ -305,15 +305,17 @@
     createHorizontalString(2, 220, 1060, 142, SCALE[8], 0.38, 0.74, '5/6', '#72efdd', '#4cc9f0')  // G5
   ];
 
-  // Mathematical Ratio Calculation & Verification System (starts with 3 Introductory Challenges)
+  // Mathematical Ratio Calculation & Verification System (3 Intro Challenges + Advanced Divisions)
   const TARGET_RATIOS = [
     { a: 2, b: 1, name: '2:1', interval: 'Octave Split', introTitle: 'INTRO CHALLENGE 1 OF 3', stringIdx: 0 },
     { a: 1, b: 3, name: '1:3', interval: 'Double Octave', introTitle: 'INTRO CHALLENGE 2 OF 3', stringIdx: 1 },
     { a: 3, b: 2, name: '3:2', interval: 'Perfect Fifth', introTitle: 'INTRO CHALLENGE 3 OF 3', stringIdx: 0 },
-    { a: 1, b: 2, name: '1:2', interval: 'Fourth / Octave', stringIdx: 1 },
-    { a: 3, b: 1, name: '3:1', interval: 'Double Octave', stringIdx: 0 },
-    { a: 2, b: 3, name: '2:3', interval: 'Perfect Fourth', stringIdx: 1 },
-    { a: 1, b: 1, name: '1:1', interval: 'Unison Midpoint', stringIdx: 0 }
+    { a: 2, b: 3, name: '2:3', interval: 'Perfect Fourth', stringIdx: 1, tolerance: 0.013 },
+    { a: 2, b: 4, name: '2:4', interval: 'Octave (2:4 = 1:2)', stringIdx: 0, tolerance: 0.013 },
+    { a: 1, b: 4, name: '1:4', interval: 'Double Octave + M3', stringIdx: 2, tolerance: 0.012 },
+    { a: 3, b: 4, name: '3:4', interval: 'Augmented Fourth', stringIdx: 1, tolerance: 0.012 },
+    { parts: [1, 2, 1], name: '1:2:1', interval: '3-Section Symmetric', stringIdx: 0, tolerance: 0.015 },
+    { parts: [2, 3, 1], name: '2:3:1', interval: '3-Section Harmonic', stringIdx: 2, tolerance: 0.015 }
   ];
 
   const ratioChallenge = {
@@ -574,13 +576,38 @@
     };
   }
 
-  function checkRequiredRatio(hStr, target, tolerance = ratioChallenge.tolerance) {
+  function checkRequiredRatio(hStr, target, tolerance = target.tolerance || ratioChallenge.tolerance) {
+    if (target.parts) {
+      // 3-section mathematical verification using both movable bridges
+      const sum = target.parts.reduce((acc, v) => acc + v, 0);
+      const targetB0 = target.parts[0] / sum;
+      const targetB1 = (target.parts[0] + target.parts[1]) / sum;
+      const err0 = Math.abs(hStr.bridges[0].t - targetB0);
+      const err1 = Math.abs(hStr.bridges[1].t - targetB1);
+      const maxErr = Math.max(err0, err1);
+      const isExact = err0 <= tolerance && err1 <= tolerance;
+      const accuracy = Math.max(0, Math.min(100, Math.round((1 - (err0 + err1) / 0.8) * 100)));
+      return {
+        isThreePart: true,
+        targetT: targetB0,
+        targetB1,
+        error: maxErr,
+        isExact,
+        accuracy,
+        direction:
+          err0 > tolerance
+            ? `B1 ${hStr.bridges[0].t < targetB0 ? '→' : '←'}`
+            : `B2 ${hStr.bridges[1].t < targetB1 ? '→' : '←'}`
+      };
+    }
+
     const leftLen = hStr.sections[0].endT - hStr.sections[0].startT;
     const targetT = target.a / (target.a + target.b);
     const error = Math.abs(leftLen - targetT);
     const isExact = error <= tolerance;
     const accuracy = Math.max(0, Math.min(100, Math.round((1 - error / 0.5) * 100)));
     return {
+      isThreePart: false,
       targetT,
       error,
       isExact,
@@ -2152,7 +2179,8 @@
       ctx.fill();
       ctx.stroke();
 
-      const stringName = ratioChallenge.stringIdx === 0 ? 'UPPER STRING (←/→)' : 'LOWER STRING (←/→)';
+      const stringNames = ['MIDDLE STRING (#1/#2)', 'LOWER STRING (#3/#4)', 'TOP STRING (#5/#6)'];
+      const stringName = stringNames[ratioChallenge.stringIdx] || 'STRING';
       const introPrefix = target.introTitle ? `${target.introTitle} • ` : '';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
@@ -2171,7 +2199,9 @@
       ctx.textAlign = 'left';
       ctx.fillStyle = '#f8f1e5';
       ctx.font = '700 11.5px "Segoe UI", sans-serif';
-      const curStr = `L:R = ${calc.decimalRatio.toFixed(2)}:1 (≈ ${calc.approxA}:${calc.approxB}) • ${Math.round(calc.leftLen * 100)}% / ${Math.round(calc.rightLen * 100)}%`;
+      const curStr = target.parts
+        ? `L:M:R = ${Math.round(hStr.sections[0].endT * 100)}% : ${Math.round((hStr.sections[1].endT - hStr.sections[1].startT) * 100)}% : ${Math.round((1 - hStr.sections[2].startT) * 100)}%`
+        : `L:R = ${calc.decimalRatio.toFixed(2)}:1 (≈ ${calc.approxA}:${calc.approxB}) • ${Math.round(calc.leftLen * 100)}% / ${Math.round(calc.rightLen * 100)}%`;
       ctx.fillText(curStr, px + 14, py + 38);
 
       ctx.textAlign = 'right';
@@ -2180,22 +2210,28 @@
         ctx.font = '800 12px "Segoe UI", sans-serif';
         ctx.fillText('✓ EXACT MATCH!', px + pw - 14, py + 38);
       } else {
-        const arrow = check.direction === 'right' ? 'Slide →' : '← Slide';
+        const hint = check.isThreePart ? check.direction : check.direction === 'right' ? 'Slide →' : '← Slide';
         ctx.fillStyle = '#ffcf5c';
         ctx.font = '700 11.5px "Segoe UI", sans-serif';
-        ctx.fillText(`${check.accuracy}% • ${arrow}`, px + pw - 14, py + 38);
+        ctx.fillText(`${check.accuracy}% • ${hint}`, px + pw - 14, py + 38);
       }
       ctx.restore();
 
       // Pre-challenge Target Ratio Intro Banner
       if (ratioChallenge.introBannerTimer > 0) {
         const alpha = Math.min(1, ratioChallenge.introBannerTimer * 1.4);
-        const bw = 420;
+        const bw = 440;
         const bh = 74;
         const bx = VW / 2 - bw / 2;
         const by = 122;
-        const leftPct = Math.round((target.a / (target.a + target.b)) * 100);
-        const rightPct = 100 - leftPct;
+        let splitDesc = '';
+        if (target.parts) {
+          const sum = target.parts.reduce((acc, v) => acc + v, 0);
+          splitDesc = target.parts.map((p) => `${Math.round((p / sum) * 100)}%`).join(' : ');
+        } else {
+          const leftPct = Math.round((target.a / (target.a + target.b)) * 100);
+          splitDesc = `${leftPct}% : ${100 - leftPct}%`;
+        }
 
         ctx.save();
         ctx.globalAlpha = alpha;
@@ -2224,7 +2260,7 @@
         ctx.fillStyle = '#cbbcd9';
         ctx.font = '600 11.5px "Segoe UI", sans-serif';
         ctx.fillText(
-          `Divide ${ratioChallenge.stringIdx === 0 ? 'Upper' : 'Lower'} String into ${leftPct}% : ${rightPct}% using ← / →`,
+          `Divide ${stringNames[ratioChallenge.stringIdx]} into ${splitDesc} using ← / →`,
           VW / 2,
           by + 61
         );
