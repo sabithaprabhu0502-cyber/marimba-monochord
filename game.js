@@ -128,6 +128,26 @@
       });
     }
 
+    startBackgroundMusic() {
+      if (this.bgmTimer || this.muted) return;
+      this.init();
+      const pattern = [0, 2, 3, 5, 4, 2, 1, 3];
+      let step = 0;
+      this.bgmTimer = setInterval(() => {
+        if (this.muted || gameState !== 'playing') return;
+        const note = SCALE[pattern[step % pattern.length]];
+        this.playMarimba(note.freq * 0.5, 0.22);
+        step++;
+      }, 480);
+    }
+
+    stopBackgroundMusic() {
+      if (this.bgmTimer) {
+        clearInterval(this.bgmTimer);
+        this.bgmTimer = null;
+      }
+    }
+
     playString(freq, intensity = 0.8) {
       if (this.muted) return;
       this.init();
@@ -331,7 +351,8 @@
     { a: 1, b: 4, name: '1:4', interval: 'Double Octave + M3', stringIdx: 2, tolerance: 0.012 },
     { a: 3, b: 4, name: '3:4', interval: 'Augmented Fourth', stringIdx: 1, tolerance: 0.012 },
     { parts: [1, 2, 1], name: '1:2:1', interval: '3-Section Symmetric', stringIdx: 0, tolerance: 0.015 },
-    { parts: [2, 3, 1], name: '2:3:1', interval: '3-Section Harmonic', stringIdx: 2, tolerance: 0.015 }
+    { parts: [2, 3, 1], name: '2:3:1', interval: '3-Section Harmonic', stringIdx: 2, tolerance: 0.015 },
+    { parts: [1, 3, 2], name: '1:3:2', interval: 'GRAND FINALE • Exact 3-Part', introTitle: 'FINAL DIFFICULT CHALLENGE', stringIdx: 1, tolerance: 0.010 }
   ];
 
   const ratioChallenge = {
@@ -816,6 +837,7 @@
     gameoverOverlay.classList.add('hidden');
     document.getElementById('intro-complete-overlay').classList.add('hidden');
     hudEl.classList.remove('hidden');
+    sound.startBackgroundMusic();
     if (gameMode === 'performance') {
       spawnTargetNote();
     }
@@ -833,6 +855,7 @@
 
   function triggerGameOver() {
     gameState = 'gameover';
+    sound.stopBackgroundMusic();
     document.getElementById('final-score').textContent = score.toLocaleString();
     document.getElementById('final-combo').textContent = 'x' + maxCombo;
     document.getElementById('final-notes').textContent = notesPlayed;
