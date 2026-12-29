@@ -367,6 +367,13 @@
       matchingString.amp = Math.max(matchingString.amp, 10 * intensity);
       matchingString.glow = Math.max(matchingString.glow, 0.75);
     }
+
+    // Sympathetically vibrate one of the horizontal monochord strings
+    const hStr = horizontalStrings[plat.id % horizontalStrings.length];
+    if (hStr) {
+      hStr.amp = Math.max(hStr.amp, 10 * intensity);
+      hStr.glow = Math.max(hStr.glow, 0.7);
+    }
   }
 
   function pluckString(str, intensity = 1) {
@@ -627,6 +634,22 @@
       str.cooldown = Math.max(0, str.cooldown - dt);
     }
 
+    // Horizontal monochord strings vibration & traveling wave pulse
+    for (const hStr of horizontalStrings) {
+      hStr.amp = Math.max(1.6, hStr.amp * Math.exp(-2.8 * dt));
+      hStr.glow = Math.max(0.18, hStr.glow - dt * 1.4);
+      hStr.cooldown = Math.max(0, hStr.cooldown - dt);
+      const pulseSpeed = 0.55 + hStr.amp * 0.045;
+      hStr.pulseT += hStr.pulseDir * pulseSpeed * dt;
+      if (hStr.pulseT >= 1) {
+        hStr.pulseT = 1;
+        hStr.pulseDir = -1;
+      } else if (hStr.pulseT <= 0) {
+        hStr.pulseT = 0;
+        hStr.pulseDir = 1;
+      }
+    }
+
     timpani.dip *= Math.exp(-9 * dt);
     timpani.glow = Math.max(0, timpani.glow - dt * 2.4);
 
@@ -686,7 +709,7 @@
 
     if (jumpBuffer > 0) jumpBuffer -= dt;
 
-    // Pluck background monochord strings when player sweeps horizontally across them
+    // Pluck vertical monochord strings when player sweeps horizontally across them
     for (const str of strings) {
       if (
         ((prevX < str.x && player.x >= str.x) || (prevX > str.x && player.x <= str.x)) &&
@@ -694,6 +717,17 @@
         player.y <= str.bottomY
       ) {
         pluckString(str, 0.75);
+      }
+    }
+
+    // Pluck horizontal monochord strings when player passes vertically across them
+    for (const hStr of horizontalStrings) {
+      if (
+        ((prevY < hStr.y && player.y >= hStr.y) || (prevY > hStr.y && player.y <= hStr.y)) &&
+        player.x >= hStr.x1 &&
+        player.x <= hStr.x2
+      ) {
+        pluckHorizontalString(hStr, player.x, 0.8);
       }
     }
 
@@ -936,6 +970,109 @@
       }
       ctx.stroke();
       ctx.restore();
+    }
+  }
+
+  function drawHorizontalMonochordStrings() {
+    for (const hStr of horizontalStrings) {
+      const len = hStr.x2 - hStr.x1;
+      const segs = 56;
+
+      const calcWaveY = (t, mult = 1) => {
+        const env = Math.sin(t * Math.PI);
+        const h1 = Math.sin(time * 52 + hStr.phase) * Math.sin(t * Math.PI);
+        const h2 = 0.42 * Math.sin(time * 78 + hStr.phase * 1.3) * Math.sin(t * Math.PI * 2);
+        const h3 = 0.2 * Math.sin(time * 104 + hStr.phase * 1.7) * Math.sin(t * Math.PI * 3);
+        return hStr.y + (h1 + h2 + h3) * hStr.amp * env * mult;
+      };
+
+      // Ghosted overtone vibration trails when plucked
+      if (hStr.amp > 3) {
+        [-0.75, 0.75].forEach((mult) => {
+          ctx.save();
+          ctx.beginPath();
+          for (let i = 0; i <= segs; i++) {
+            const t = i / segs;
+            const px = hStr.x1 + t * len;
+            const py = calcWaveY(t, mult);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.strokeStyle = hStr.note.color;
+          ctx.globalAlpha = Math.min(0.32, hStr.amp * 0.015);
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
+      // Main vibrating horizontal string
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const px = hStr.x1 + t * len;
+        const py = calcWaveY(t, 1);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.shadowColor = hStr.note.color;
+      ctx.shadowBlur = 10 + 18 * hStr.glow;
+      ctx.strokeStyle = hStr.glow > 0.2 ? hStr.note.color : 'rgba(255, 224, 170, 0.65)';
+      ctx.lineWidth = 2.4 + hStr.glow * 1.8;
+      ctx.stroke();
+      ctx.restore();
+
+      // Traveling harmonic vibration bead along the string
+      const pulseX = hStr.x1 + hStr.pulseT * len;
+      const pulseY = calcWaveY(hStr.pulseT, 1);
+      ctx.save();
+      const beadGrad = ctx.createRadialGradient(pulseX, pulseY, 1, pulseX, pulseY, 12);
+      beadGrad.addColorStop(0, '#ffffff');
+      beadGrad.addColorStop(0.45, hStr.note.color);
+      beadGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = beadGrad;
+      ctx.beginPath();
+      ctx.arc(pulseX, pulseY, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Visible Left & Right Endpoints (Rosewood bridge + brass collar + tuning peg)
+      [hStr.x1, hStr.x2].forEach((ex, sideIdx) => {
+        ctx.save();
+        // Wooden bridge anchor block
+        ctx.fillStyle = '#6f341a';
+        ctx.strokeStyle = '#e9b85b';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.roundRect(ex - 9, hStr.y - 13, 18, 26, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing brass tuning peg endpoint
+        ctx.shadowColor = hStr.note.color;
+        ctx.shadowBlur = 10 * hStr.glow;
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(ex, hStr.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#2a1205';
+        ctx.beginPath();
+        ctx.arc(ex, hStr.y, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Endpoint pitch label on left anchor
+        if (sideIdx === 0) {
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = 'rgba(255, 232, 185, 0.85)';
+          ctx.font = '700 11px "Segoe UI", sans-serif';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(hStr.note.name, ex - 15, hStr.y);
+        }
+        ctx.restore();
+      });
     }
   }
 
@@ -1182,6 +1319,7 @@
 
     drawAmphitheaterBackground();
     drawMonochordStrings();
+    drawHorizontalMonochordStrings();
     drawTimpaniFloor();
     drawWoodenPlatforms();
     if (gameState === 'playing') {
