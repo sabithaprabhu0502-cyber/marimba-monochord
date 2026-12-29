@@ -260,23 +260,23 @@
     }
   ];
 
-  // Background Monochord Strings (9 vertical resonant strings across the amphitheater)
-  const strings = SCALE.map((note, i) => {
-    const x = 180 + i * 115;
+  // Background Monochord Strings (15 vertical resonant harp strings across the amphitheater)
+  const strings = Array.from({ length: 15 }, (_, i) => {
+    const x = 122 + i * 74;
     return {
       index: i,
       x,
       topY: 88,
       bottomY: 612,
-      note,
+      note: SCALE[i % SCALE.length],
       amp: 0,
-      phase: i * 0.7,
+      phase: i * 0.55,
       glow: 0,
       cooldown: 0
     };
   });
 
-  // Two prominent horizontal vibrating monochord strings with visible endpoints & movable bridges
+  // Three prominent horizontal vibrating monochord strings with visible endpoints & movable bridges
   const createHorizontalString = (id, x1, x2, y, note, bridgeT, keysLabel, rightColor) => ({
     id,
     x1,
@@ -298,7 +298,8 @@
 
   const horizontalStrings = [
     createHorizontalString(0, 120, 1160, 205, SCALE[5], 0.5, 'Q / E', '#ffb703'), // C5
-    createHorizontalString(1, 165, 1115, 275, SCALE[2], 0.5, 'Z / C', '#ff8fab')  // E4
+    createHorizontalString(1, 165, 1115, 275, SCALE[2], 0.5, 'Z / C', '#ff8fab'), // E4
+    createHorizontalString(2, 220, 1060, 142, SCALE[8], 0.5, '↑ / ↓', '#72efdd')  // G5
   ];
 
   // Mathematical Ratio Calculation & Verification System (starts with 3 Introductory Challenges)
@@ -387,6 +388,22 @@
     speedY: -8 - Math.random() * 14,
     drift: Math.random() * Math.PI * 2,
     alpha: 0.2 + Math.random() * 0.45
+  }));
+
+  const twinkleStars = Array.from({ length: 34 }, () => ({
+    x: Math.random() * VW,
+    y: 10 + Math.random() * 150,
+    r: 0.8 + Math.random() * 1.5,
+    phase: Math.random() * Math.PI * 2
+  }));
+
+  const musicalDecorations = ['𝄞', '♪', '♫', '♬', '𝄢', '♪', '♫', '𝄞'].map((glyph, i) => ({
+    glyph,
+    x: 75 + i * 160,
+    baseY: 120 + (i % 3) * 140,
+    color: SCALE[i % SCALE.length].color,
+    phase: i * 0.9,
+    size: i % 4 === 0 ? 28 : 21
   }));
 
   // =========================================================================
@@ -759,13 +776,13 @@
       if (gameState === 'playing') e.preventDefault();
     }
     if (e.code === 'ArrowUp' && gameState === 'playing') {
-      activeBridgeIdx = 0;
-      horizontalStrings[0].bridgeGlow = 1;
+      activeBridgeIdx = (activeBridgeIdx - 1 + horizontalStrings.length) % horizontalStrings.length;
+      horizontalStrings[activeBridgeIdx].bridgeGlow = 1;
       e.preventDefault();
     }
     if (e.code === 'ArrowDown' && gameState === 'playing') {
-      activeBridgeIdx = 1;
-      horizontalStrings[1].bridgeGlow = 1;
+      activeBridgeIdx = (activeBridgeIdx + 1) % horizontalStrings.length;
+      horizontalStrings[activeBridgeIdx].bridgeGlow = 1;
       e.preventDefault();
     }
     if (e.code === 'KeyQ') keys.bridge0Left = true;
@@ -1337,14 +1354,23 @@
       });
       ctx.restore();
 
+      // Twinkling twilight stars in the upper amphitheater dome
+      for (const s of twinkleStars) {
+        const tw = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(time * 2.4 + s.phase));
+        ctx.fillStyle = `rgba(255, 240, 200, ${tw})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Tiered Amphitheater Seating Arcs
       const cx = VW / 2;
       const cy = 780;
       const tiers = [
-        { r: 670, stroke: 'rgba(130, 88, 165, 0.22)', w: 26 },
-        { r: 600, stroke: 'rgba(155, 102, 145, 0.24)', w: 28 },
-        { r: 530, stroke: 'rgba(182, 118, 128, 0.22)', w: 30 },
-        { r: 460, stroke: 'rgba(205, 138, 112, 0.18)', w: 26 }
+        { r: 670, stroke: 'rgba(130, 88, 165, 0.24)', w: 26 },
+        { r: 600, stroke: 'rgba(155, 102, 145, 0.26)', w: 28 },
+        { r: 530, stroke: 'rgba(182, 118, 128, 0.24)', w: 30 },
+        { r: 460, stroke: 'rgba(205, 138, 112, 0.20)', w: 26 }
       ];
       tiers.forEach((t) => {
         ctx.beginPath();
@@ -1354,7 +1380,7 @@
         ctx.stroke();
       });
 
-      // Colonnade Arches & Warm Lanterns along the upper rim
+      // Colonnade Arches, Decorative Wing Chimes & Warm Lanterns
       const archCount = 9;
       for (let i = 0; i < archCount; i++) {
         const ax = 120 + i * 130;
@@ -1363,6 +1389,20 @@
         // Stone pillar
         ctx.fillStyle = 'rgba(46, 28, 68, 0.72)';
         ctx.fillRect(ax - 12, ay, 24, 520);
+
+        // Connecting curved archway between adjacent pillars
+        if (i < archCount - 1) {
+          const nextX = ax + 130;
+          const nextY = 112 + Math.abs(i + 1 - 4) * 14;
+          const midX = (ax + nextX) / 2;
+          const midY = Math.min(ay, nextY) - 24;
+          ctx.strokeStyle = 'rgba(195, 145, 120, 0.24)';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.moveTo(ax, ay + 10);
+          ctx.quadraticCurveTo(midX, midY, nextX, nextY + 10);
+          ctx.stroke();
+        }
 
         // Glowing lantern sconce
         const flicker = 0.8 + Math.sin(time * 4 + i * 1.7) * 0.2;
@@ -1379,6 +1419,51 @@
         ctx.beginPath();
         ctx.arc(ax, ay + 12, 4.5, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      // Decorative Hanging Brass Wing Chimes on Left & Right Amphitheater Edges
+      [52, VW - 52].forEach((wx, side) => {
+        for (let c = 0; c < 4; c++) {
+          const cxPos = wx + (side === 0 ? c * 11 : -c * 11);
+          const chimeLen = 70 + c * 22;
+          const sway = Math.sin(time * 1.8 + c * 0.8 + side) * 2.5;
+          ctx.strokeStyle = 'rgba(255, 215, 130, 0.42)';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.moveTo(cxPos, 170);
+          ctx.lineTo(cxPos + sway, 170 + chimeLen);
+          ctx.stroke();
+        }
+      });
+
+      // Animated Stage Equalizer / Acoustic Resonance Bars along the lower rim
+      const barCount = 28;
+      for (let b = 0; b < barCount; b++) {
+        const bx = 130 + b * 37;
+        const waveH = 8 + (10 + spotlightPulse * 24) * (0.5 + 0.5 * Math.sin(time * 4.5 + b * 0.45));
+        const hue = (spotlightHue + b * 12) % 360;
+        ctx.fillStyle = `hsla(${hue}, 85%, 65%, 0.24)`;
+        ctx.beginPath();
+        ctx.roundRect(bx, VH - 28 - waveH, 8, waveH, 4);
+        ctx.fill();
+      }
+
+      // Animated Musical Decorations (drifting glowing clefs & notes)
+      for (const dec of musicalDecorations) {
+        const dy = dec.baseY + Math.sin(time * 1.5 + dec.phase) * 14;
+        const rot = Math.sin(time * 1.1 + dec.phase) * 0.14;
+        ctx.save();
+        ctx.translate(dec.x, dy);
+        ctx.rotate(rot);
+        ctx.shadowColor = dec.color;
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = dec.color;
+        ctx.globalAlpha = 0.36 + 0.18 * Math.sin(time * 2.2 + dec.phase);
+        ctx.font = `700 ${dec.size}px "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(dec.glyph, 0, 0);
+        ctx.restore();
       }
 
       // Upper & Lower Monochord Frame Beams
@@ -1692,18 +1777,18 @@
           ctx.fill();
         });
 
-        // Harmonic aura glow when struck
-        if (plat.glow > 0.02) {
-          ctx.save();
-          ctx.shadowColor = plat.note.color;
-          ctx.shadowBlur = 26 * plat.glow;
-          ctx.fillStyle = plat.note.color;
-          ctx.globalAlpha = 0.35 * plat.glow;
-          ctx.beginPath();
-          ctx.roundRect(plat.x - 4, plat.y - 4, plat.w + 8, plat.h + 8, 10);
-          ctx.fill();
-          ctx.restore();
-        }
+        // Persistent ambient harmonic glow + amplified strike glow
+        const ambientGlow = 0.24 + 0.12 * Math.sin(time * 2.8 + plat.id * 0.8);
+        const totalGlow = Math.max(ambientGlow, plat.glow);
+        ctx.save();
+        ctx.shadowColor = plat.note.color;
+        ctx.shadowBlur = 14 + 22 * totalGlow;
+        ctx.fillStyle = plat.note.color;
+        ctx.globalAlpha = 0.14 + 0.32 * totalGlow;
+        ctx.beginPath();
+        ctx.roundRect(plat.x - 4, plat.y - 4, plat.w + 8, plat.h + 8, 10);
+        ctx.fill();
+        ctx.restore();
 
         // Rosewood / Padauk Wooden Marimba Bar
         const woodGrad = ctx.createLinearGradient(plat.x, plat.y, plat.x, plat.y + plat.h);
