@@ -217,6 +217,30 @@
   };
   let jumpBuffer = 0;
 
+  // Two coloured charged nodes on the monochord with unique charge identities
+  const monochordNodes = [
+    {
+      id: 'pos',
+      charge: '+Q',
+      label: 'ALPHA (+Q)',
+      color: '#ff595e',
+      glowColor: 'rgba(255, 89, 94, 0.55)',
+      stringIdx: 0,
+      t: 0.32,
+      pulse: 0
+    },
+    {
+      id: 'neg',
+      charge: '−Q',
+      label: 'BETA (−Q)',
+      color: '#38bdf8',
+      glowColor: 'rgba(56, 189, 248, 0.55)',
+      stringIdx: 1,
+      t: 0.68,
+      pulse: 0
+    }
+  ];
+
   // Background Monochord Strings (9 vertical resonant strings across the amphitheater)
   const strings = SCALE.map((note, i) => {
     const x = 180 + i * 115;
