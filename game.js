@@ -301,22 +301,24 @@
     createHorizontalString(1, 165, 1115, 275, SCALE[2], 0.5, 'Z / C', '#ff8fab')  // E4
   ];
 
-  // Mathematical Ratio Calculation & Verification System
+  // Mathematical Ratio Calculation & Verification System (starts with 3 Introductory Challenges)
   const TARGET_RATIOS = [
-    { a: 2, b: 1, name: '2:1', interval: 'Octave Split' },
-    { a: 1, b: 3, name: '1:3', interval: 'Double Octave' },
-    { a: 1, b: 2, name: '1:2', interval: 'Fourth / Octave' },
-    { a: 3, b: 2, name: '3:2', interval: 'Perfect Fifth' },
-    { a: 3, b: 1, name: '3:1', interval: 'Double Octave' },
-    { a: 2, b: 3, name: '2:3', interval: 'Perfect Fourth' },
-    { a: 1, b: 1, name: '1:1', interval: 'Unison Midpoint' }
+    { a: 2, b: 1, name: '2:1', interval: 'Octave Split', introTitle: 'INTRO CHALLENGE 1 OF 3', stringIdx: 0 },
+    { a: 1, b: 3, name: '1:3', interval: 'Double Octave', introTitle: 'INTRO CHALLENGE 2 OF 3', stringIdx: 1 },
+    { a: 3, b: 2, name: '3:2', interval: 'Perfect Fifth', introTitle: 'INTRO CHALLENGE 3 OF 3', stringIdx: 0 },
+    { a: 1, b: 2, name: '1:2', interval: 'Fourth / Octave', stringIdx: 1 },
+    { a: 3, b: 1, name: '3:1', interval: 'Double Octave', stringIdx: 0 },
+    { a: 2, b: 3, name: '2:3', interval: 'Perfect Fourth', stringIdx: 1 },
+    { a: 1, b: 1, name: '1:1', interval: 'Unison Midpoint', stringIdx: 0 }
   ];
 
   const ratioChallenge = {
     stringIdx: 0,
     targetIdx: 0,
+    completedCount: 0,
     matched: false,
     celebrateTimer: 0,
+    introBannerTimer: 0,
     tolerance: 0.015
   };
 
@@ -684,6 +686,14 @@
     player.vy = 0;
     player.trail.length = 0;
 
+    ratioChallenge.targetIdx = 0;
+    ratioChallenge.stringIdx = TARGET_RATIOS[0].stringIdx;
+    ratioChallenge.completedCount = 0;
+    ratioChallenge.matched = false;
+    ratioChallenge.celebrateTimer = 0;
+    ratioChallenge.introBannerTimer = 2.6;
+    activeBridgeIdx = ratioChallenge.stringIdx;
+
     btnModeToggle.textContent = gameMode === 'performance' ? 'Free Jam' : 'Performance';
     updateHUD();
   }
@@ -1031,6 +1041,9 @@
 
     // Mathematical ratio verification check for active target
     if (gameState === 'playing') {
+      if (ratioChallenge.introBannerTimer > 0) {
+        ratioChallenge.introBannerTimer = Math.max(0, ratioChallenge.introBannerTimer - dt);
+      }
       const activeStr = horizontalStrings[ratioChallenge.stringIdx];
       const target = TARGET_RATIOS[ratioChallenge.targetIdx];
       const check = checkRequiredRatio(activeStr, target);
@@ -1038,6 +1051,7 @@
       if (check.isExact && !ratioChallenge.matched) {
         ratioChallenge.matched = true;
         ratioChallenge.celebrateTimer = 1.6;
+        ratioChallenge.completedCount++;
         const bx = activeStr.x1 + activeStr.bridgeT * (activeStr.x2 - activeStr.x1);
         sound.playMarimbaArpeggio(getHorizontalStringFreq(activeStr), 1.0);
         spawnRing(bx, activeStr.y, '#38d399', 110);
@@ -1048,13 +1062,20 @@
           harmony = Math.min(100, harmony + 15);
           updateHUD();
         }
-        spawnFloatingText(bx, activeStr.y - 36, `EXACT ${target.name} MATCH! +${bonus}`, '#38d399');
+        const label =
+          ratioChallenge.completedCount === 3
+            ? `3 INTRO CHALLENGES COMPLETE! +${bonus}`
+            : `EXACT ${target.name} MATCH! +${bonus}`;
+        spawnFloatingText(bx, activeStr.y - 36, label, '#38d399');
       } else if (ratioChallenge.matched) {
         ratioChallenge.celebrateTimer -= dt;
         if (ratioChallenge.celebrateTimer <= 0) {
           ratioChallenge.matched = false;
           ratioChallenge.targetIdx = (ratioChallenge.targetIdx + 1) % TARGET_RATIOS.length;
-          ratioChallenge.stringIdx = (ratioChallenge.stringIdx + 1) % horizontalStrings.length;
+          const nextTarget = TARGET_RATIOS[ratioChallenge.targetIdx];
+          ratioChallenge.stringIdx = nextTarget.stringIdx;
+          activeBridgeIdx = nextTarget.stringIdx;
+          ratioChallenge.introBannerTimer = 2.4;
         }
       }
     }
@@ -1866,14 +1887,15 @@
       ctx.fill();
       ctx.stroke();
 
-      const stringName = ratioChallenge.stringIdx === 0 ? 'UPPER STRING (Q/E)' : 'LOWER STRING (Z/C)';
+      const stringName = ratioChallenge.stringIdx === 0 ? 'UPPER STRING (←/→)' : 'LOWER STRING (←/→)';
+      const introPrefix = target.introTitle ? `${target.introTitle} • ` : '';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
 
       // Row 1: Target & String Info
       ctx.fillStyle = '#ffd166';
       ctx.font = '800 12px "Segoe UI", sans-serif';
-      ctx.fillText(`REQUIRED RATIO: ${target.name}  (${target.interval})`, px + 14, py + 18);
+      ctx.fillText(`${introPrefix}TARGET: ${target.name} (${target.interval})`, px + 14, py + 18);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#cbbcd9';
@@ -1899,6 +1921,50 @@
         ctx.fillText(`${check.accuracy}% • ${arrow}`, px + pw - 14, py + 38);
       }
       ctx.restore();
+
+      // Pre-challenge Target Ratio Intro Banner
+      if (ratioChallenge.introBannerTimer > 0) {
+        const alpha = Math.min(1, ratioChallenge.introBannerTimer * 1.4);
+        const bw = 420;
+        const bh = 74;
+        const bx = VW / 2 - bw / 2;
+        const by = 122;
+        const leftPct = Math.round((target.a / (target.a + target.b)) * 100);
+        const rightPct = 100 - leftPct;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = 'rgba(22, 12, 42, 0.92)';
+        ctx.strokeStyle = '#ffd166';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 16);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffd166';
+        ctx.font = '800 12px "Segoe UI", sans-serif';
+        ctx.fillText(
+          target.introTitle || `CHALLENGE #${ratioChallenge.completedCount + 1}`,
+          VW / 2,
+          by + 20
+        );
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 20px "Segoe UI", sans-serif';
+        ctx.fillText(`TARGET RATIO  ${target.name}  (${target.interval})`, VW / 2, by + 43);
+
+        ctx.fillStyle = '#cbbcd9';
+        ctx.font = '600 11.5px "Segoe UI", sans-serif';
+        ctx.fillText(
+          `Divide ${ratioChallenge.stringIdx === 0 ? 'Upper' : 'Lower'} String into ${leftPct}% : ${rightPct}% using ← / →`,
+          VW / 2,
+          by + 61
+        );
+        ctx.restore();
+      }
     }
 
     function render() {
