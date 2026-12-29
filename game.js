@@ -406,6 +406,12 @@
     size: i % 4 === 0 ? 28 : 21
   }));
 
+  // Moving Acoustic Dampeners that travel across the playing area and interfere with string adjustment
+  const acousticDampeners = [
+    { x: 260, y: 205, baseY: 205, vx: 115, r: 20, phase: 0, stunTimer: 0, interfering: false },
+    { x: 960, y: 275, baseY: 240, vx: -105, r: 20, phase: 2.1, stunTimer: 0, interfering: false }
+  ];
+
   // =========================================================================
   // 4. FX & INTERACTION HELPERS
   // =========================================================================
@@ -1137,6 +1143,59 @@
         node.hitCooldown = Math.max(0, node.hitCooldown - dt);
       }
       resolveMonochordCollisions();
+
+      // Moving Acoustic Dampeners: travel across stage, dampen strings & interfere with bridge adjustment
+      for (const hStr of horizontalStrings) hStr.dampened = false;
+      for (const d of acousticDampeners) {
+        d.stunTimer = Math.max(0, d.stunTimer - dt);
+        d.x += d.vx * (d.stunTimer > 0 ? 0.35 : 1) * dt;
+        d.y = d.baseY + Math.sin(time * 1.4 + d.phase) * 72;
+
+        if (d.x < 140) {
+          d.x = 140;
+          d.vx = Math.abs(d.vx);
+        } else if (d.x > VW - 140) {
+          d.x = VW - 140;
+          d.vx = -Math.abs(d.vx);
+        }
+
+        d.interfering = false;
+        if (d.stunTimer <= 0 && gameState === 'playing') {
+          for (const hStr of horizontalStrings) {
+            if (Math.abs(d.y - hStr.y) < d.r + 16 && d.x >= hStr.x1 && d.x <= hStr.x2) {
+              d.interfering = true;
+              // Muffle string vibration
+              for (const sec of hStr.sections) {
+                sec.amp = Math.max(0.5, sec.amp * Math.exp(-12 * dt));
+                sec.glow = Math.max(0.05, sec.glow - dt * 3);
+              }
+              // Interfere with bridge adjustment if near the bridge
+              const bx = hStr.x1 + hStr.bridgeT * (hStr.x2 - hStr.x1);
+              if (Math.abs(d.x - bx) < d.r + BRIDGE_HALF_W + 18) {
+                hStr.dampened = true;
+                hStr.bridgeVel *= 0.55;
+                hStr.bridgeT = Math.max(0.15, Math.min(0.85, hStr.bridgeT + Math.sign(d.vx) * 0.14 * dt));
+                syncStringSections(hStr);
+              }
+            }
+          }
+
+          // Player Mallet Spirit can strike a dampener to stun & knock it away
+          if (Math.hypot(player.x - d.x, player.y - d.y) < player.r + d.r + 4) {
+            d.stunTimer = 2.6;
+            d.vx = -d.vx;
+            player.vy = -440;
+            sound.playMarimba(SCALE[6].freq, 0.9);
+            spawnRing(d.x, d.y, '#a78bfa', 70);
+            spawnBurst(d.x, d.y, '#a78bfa', 10);
+            if (gameMode === 'performance') {
+              score += 50;
+              updateHUD();
+            }
+            spawnFloatingText(d.x, d.y - 20, 'DAMPENER CLEARED!', '#c4b5fd');
+          }
+        }
+      }
 
       // Visual effects update
       for (let i = rings.length - 1; i >= 0; i--) {
@@ -2083,6 +2142,54 @@
       }
     }
 
+    function drawAcousticDampeners() {
+      for (const d of acousticDampeners) {
+        ctx.save();
+        ctx.globalAlpha = d.stunTimer > 0 ? 0.42 : 0.94;
+
+        // Interference shockwave ring when muffling a string or bridge
+        if (d.interfering && d.stunTimer <= 0) {
+          const pulseR = d.r + 8 + Math.sin(time * 16) * 4;
+          ctx.strokeStyle = '#f43f5e';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, pulseR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // Felt-muffler acoustic pod body
+        ctx.shadowColor = d.interfering ? '#f43f5e' : '#8b5cf6';
+        ctx.shadowBlur = d.interfering ? 18 : 10;
+        const grad = ctx.createRadialGradient(d.x - 4, d.y - 4, 2, d.x, d.y, d.r);
+        grad.addColorStop(0, '#4c3a6e');
+        grad.addColorStop(0.7, '#221538');
+        grad.addColorStop(1, '#120a20');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = d.interfering ? '#fb7185' : '#a78bfa';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        // Mute / dampener icon
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = d.interfering ? '#fda4af' : '#ddd6fe';
+        ctx.font = '700 14px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(d.stunTimer > 0 ? '✕' : '🔇', d.x, d.y + 0.5);
+
+        if (d.interfering && d.stunTimer <= 0) {
+          ctx.fillStyle = '#fda4af';
+          ctx.font = '800 9.5px "Segoe UI", sans-serif';
+          ctx.fillText('DAMPENING', d.x, d.y - d.r - 8);
+        }
+        ctx.restore();
+      }
+    }
+
     function render() {
       ctx.save();
       ctx.fillStyle = '#0d0816';
@@ -2106,6 +2213,7 @@
       drawWoodenPlatforms();
       if (gameState === 'playing') {
         drawTargetNotes();
+        drawAcousticDampeners();
         drawPlayer();
         drawRatioCalculatorPanel();
       }
