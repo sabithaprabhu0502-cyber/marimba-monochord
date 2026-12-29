@@ -258,41 +258,27 @@
   });
 
   // Two prominent horizontal vibrating monochord strings with visible endpoints & movable bridges
+  const createHorizontalString = (id, x1, x2, y, note, bridgeT, keysLabel, rightColor) => ({
+    id,
+    x1,
+    x2,
+    y,
+    note,
+    phase: id * 1.4,
+    cooldown: 0,
+    bridgeT,
+    bridgeGlow: 0,
+    slideCooldown: 0,
+    keysLabel,
+    sections: [
+      { id: 0, label: 'L', startT: 0, endT: bridgeT, amp: 4, glow: 0.25, pulseT: bridgeT * 0.4, pulseDir: 1, color: note.color },
+      { id: 1, label: 'R', startT: bridgeT, endT: 1, amp: 2.5, glow: 0.18, pulseT: bridgeT + (1 - bridgeT) * 0.5, pulseDir: -1, color: rightColor }
+    ]
+  });
+
   const horizontalStrings = [
-    {
-      id: 0,
-      x1: 120,
-      x2: 1160,
-      y: 205,
-      note: SCALE[5], // C5
-      amp: 4,
-      phase: 0,
-      glow: 0.25,
-      cooldown: 0,
-      pulseT: 0.2,
-      pulseDir: 1,
-      bridgeT: 0.5,
-      bridgeGlow: 0,
-      slideCooldown: 0,
-      keysLabel: 'Q / E'
-    },
-    {
-      id: 1,
-      x1: 165,
-      x2: 1115,
-      y: 275,
-      note: SCALE[2], // E4
-      amp: 3.5,
-      phase: 1.4,
-      glow: 0.25,
-      cooldown: 0,
-      pulseT: 0.8,
-      pulseDir: -1,
-      bridgeT: 0.5,
-      bridgeGlow: 0,
-      slideCooldown: 0,
-      keysLabel: 'Z / C'
-    }
+    createHorizontalString(0, 120, 1160, 205, SCALE[5], 0.5, 'Q / E', '#ffb703'), // C5
+    createHorizontalString(1, 165, 1115, 275, SCALE[2], 0.5, 'Z / C', '#ff8fab')  // E4
   ];
 
   // Wooden Marimba Platforms arranged in a playable amphitheater arc
@@ -408,11 +394,12 @@
       matchingString.glow = Math.max(matchingString.glow, 0.75);
     }
 
-    // Sympathetically vibrate one of the horizontal monochord strings
+    // Sympathetically vibrate the matching section of a horizontal monochord string
     const hStr = horizontalStrings[plat.id % horizontalStrings.length];
     if (hStr) {
-      hStr.amp = Math.max(hStr.amp, 10 * intensity);
-      hStr.glow = Math.max(hStr.glow, 0.7);
+      const sec = hStr.sections[plat.id % 2];
+      sec.amp = Math.max(sec.amp, 10 * intensity);
+      sec.glow = Math.max(sec.glow, 0.7);
     }
   }
 
@@ -428,23 +415,45 @@
     spawnBurst(str.x, midY, str.note.color, 7);
   }
 
+  function syncStringSections(hStr) {
+    hStr.sections[0].startT = 0;
+    hStr.sections[0].endT = hStr.bridgeT;
+    hStr.sections[1].startT = hStr.bridgeT;
+    hStr.sections[1].endT = 1;
+    for (const sec of hStr.sections) {
+      sec.pulseT = Math.max(sec.startT, Math.min(sec.endT, sec.pulseT));
+    }
+  }
+
+  function getSectionAtT(hStr, t) {
+    return t <= hStr.bridgeT ? hStr.sections[0] : hStr.sections[1];
+  }
+
+  function getSectionFreq(hStr, section) {
+    const lenRatio = Math.max(0.15, section.endT - section.startT);
+    return hStr.note.freq * (0.5 / lenRatio);
+  }
+
   function getHorizontalStringFreq(hStr) {
-    // True monochord acoustics: shorter active segment (smaller bridgeT) = higher pitch
-    return hStr.note.freq * (0.5 / Math.max(0.15, hStr.bridgeT));
+    return getSectionFreq(hStr, hStr.sections[0]);
   }
 
   function pluckHorizontalString(hStr, hitX = (hStr.x1 + hStr.x2) / 2, intensity = 1) {
     if (hStr.cooldown > 0) return;
-    hStr.amp = 22 * intensity;
-    hStr.glow = 1;
-    hStr.bridgeGlow = 1;
-    hStr.cooldown = 0.16;
     const clampedX = Math.max(hStr.x1, Math.min(hStr.x2, hitX));
-    hStr.pulseT = (clampedX - hStr.x1) / (hStr.x2 - hStr.x1);
-    sound.playString(getHorizontalStringFreq(hStr), intensity);
+    const hitT = (clampedX - hStr.x1) / (hStr.x2 - hStr.x1);
+    const sec = getSectionAtT(hStr, hitT);
+
+    sec.amp = 22 * intensity;
+    sec.glow = 1;
+    sec.pulseT = hitT;
+    hStr.bridgeGlow = 1;
+    hStr.cooldown = 0.14;
+
+    sound.playString(getSectionFreq(hStr, sec), intensity);
     notesPlayed++;
-    spawnRing(clampedX, hStr.y, hStr.note.color, 75);
-    spawnBurst(clampedX, hStr.y, hStr.note.color, 9);
+    spawnRing(clampedX, hStr.y, sec.color, 75);
+    spawnBurst(clampedX, hStr.y, sec.color, 9);
   }
 
   function spawnTargetNote() {
@@ -701,7 +710,7 @@
       str.cooldown = Math.max(0, str.cooldown - dt);
     }
 
-    // Horizontal monochord strings vibration, movable bridge & traveling wave pulse
+    // Horizontal monochord strings: movable bridge divides string into independent vibrating sections
     const bridgeSpeed = 0.45;
     for (const hStr of horizontalStrings) {
       let bridgeDelta = 0;
@@ -717,31 +726,38 @@
 
       if (bridgeDelta !== 0) {
         hStr.bridgeT = Math.max(0.15, Math.min(0.85, hStr.bridgeT + bridgeDelta));
+        syncStringSections(hStr);
         hStr.bridgeGlow = 1;
-        hStr.amp = Math.max(hStr.amp, 8);
-        hStr.glow = Math.max(hStr.glow, 0.7);
+        for (const sec of hStr.sections) {
+          sec.amp = Math.max(sec.amp, 8);
+          sec.glow = Math.max(sec.glow, 0.7);
+        }
         if (hStr.slideCooldown <= 0) {
           sound.playString(getHorizontalStringFreq(hStr), 0.35);
           hStr.slideCooldown = 0.14;
         }
       }
 
-      hStr.amp = Math.max(1.6, hStr.amp * Math.exp(-2.8 * dt));
-      hStr.glow = Math.max(0.18, hStr.glow - dt * 1.4);
       hStr.bridgeGlow = Math.max(0, hStr.bridgeGlow - dt * 2.2);
       hStr.cooldown = Math.max(0, hStr.cooldown - dt);
       hStr.slideCooldown = Math.max(0, hStr.slideCooldown - dt);
 
-      const pulseSpeed = 0.55 + hStr.amp * 0.045;
-      hStr.pulseT += hStr.pulseDir * pulseSpeed * dt;
-        if (hStr.pulseT >= hStr.bridgeT) {
-          hStr.pulseT = hStr.bridgeT;
-          hStr.pulseDir = -1;
-        } else if (hStr.pulseT <= 0) {
-          hStr.pulseT = 0;
-          hStr.pulseDir = 1;
+      for (const sec of hStr.sections) {
+        sec.amp = Math.max(1.4, sec.amp * Math.exp(-2.8 * dt));
+        sec.glow = Math.max(0.18, sec.glow - dt * 1.4);
+
+        const secLen = Math.max(0.05, sec.endT - sec.startT);
+        const pulseSpeed = (0.45 + sec.amp * 0.04) * (0.5 / secLen);
+        sec.pulseT += sec.pulseDir * pulseSpeed * secLen * dt;
+        if (sec.pulseT >= sec.endT) {
+          sec.pulseT = sec.endT;
+          sec.pulseDir = -1;
+        } else if (sec.pulseT <= sec.startT) {
+          sec.pulseT = sec.startT;
+          sec.pulseDir = 1;
         }
       }
+    }
 
       timpani.dip *= Math.exp(-9 * dt);
       timpani.glow = Math.max(0, timpani.glow - dt * 2.4);
@@ -1080,75 +1096,87 @@
     function drawHorizontalMonochordStrings() {
       for (const hStr of horizontalStrings) {
         const len = hStr.x2 - hStr.x1;
-        const segs = 56;
+        const segsPerSection = 32;
 
-        const calcWaveY = (t, mult = 1) => {
-          // Bridge creates a fixed node at t = bridgeT: active segment [0, bridgeT] vibrates strongly
-          if (t <= hStr.bridgeT) {
-            const localT = t / hStr.bridgeT;
+        // Draw each divided string section independently based on the movable bridge
+        for (const sec of hStr.sections) {
+          const secLenT = sec.endT - sec.startT;
+          const freqScale = 0.5 / Math.max(0.15, secLenT);
+          const waveSpeed = 52 * Math.min(2.2, Math.max(0.7, freqScale));
+
+          const calcSecWaveY = (localT, mult = 1) => {
             const env = Math.sin(localT * Math.PI);
-            const h1 = Math.sin(time * 52 + hStr.phase) * Math.sin(localT * Math.PI);
-            const h2 = 0.42 * Math.sin(time * 78 + hStr.phase * 1.3) * Math.sin(localT * Math.PI * 2);
-            const h3 = 0.2 * Math.sin(time * 104 + hStr.phase * 1.7) * Math.sin(localT * Math.PI * 3);
-            return hStr.y + (h1 + h2 + h3) * hStr.amp * env * mult;
-          } else {
-            const localT = (t - hStr.bridgeT) / (1 - hStr.bridgeT);
-            const env = Math.sin(localT * Math.PI) * 0.35;
-            const h1 = Math.sin(time * 68 + hStr.phase) * Math.sin(localT * Math.PI);
-            return hStr.y + h1 * hStr.amp * env * mult;
+            const h1 = Math.sin(time * waveSpeed + hStr.phase + sec.id * 1.2) * Math.sin(localT * Math.PI);
+            const h2 = 0.4 * Math.sin(time * waveSpeed * 1.5 + hStr.phase) * Math.sin(localT * Math.PI * 2);
+            const h3 = 0.18 * Math.sin(time * waveSpeed * 2.0 + hStr.phase) * Math.sin(localT * Math.PI * 3);
+            return hStr.y + (h1 + h2 + h3) * sec.amp * env * mult;
+          };
+
+          // Ghosted overtone vibration trails for this section
+          if (sec.amp > 3) {
+            [-0.75, 0.75].forEach((mult) => {
+              ctx.save();
+              ctx.beginPath();
+              for (let i = 0; i <= segsPerSection; i++) {
+                const localT = i / segsPerSection;
+                const t = sec.startT + localT * secLenT;
+                const px = hStr.x1 + t * len;
+                const py = calcSecWaveY(localT, mult);
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+              }
+              ctx.strokeStyle = sec.color;
+              ctx.globalAlpha = Math.min(0.32, sec.amp * 0.015);
+              ctx.lineWidth = 1.5;
+              ctx.stroke();
+              ctx.restore();
+            });
           }
-        };
 
-        // Ghosted overtone vibration trails when plucked
-        if (hStr.amp > 3) {
-          [-0.75, 0.75].forEach((mult) => {
-            ctx.save();
-            ctx.beginPath();
-            for (let i = 0; i <= segs; i++) {
-              const t = i / segs;
-              const px = hStr.x1 + t * len;
-              const py = calcWaveY(t, mult);
-              if (i === 0) ctx.moveTo(px, py);
-              else ctx.lineTo(px, py);
-            }
-            ctx.strokeStyle = hStr.note.color;
-            ctx.globalAlpha = Math.min(0.32, hStr.amp * 0.015);
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-            ctx.restore();
-          });
+          // Main vibrating curve for this section
+          ctx.save();
+          ctx.beginPath();
+          for (let i = 0; i <= segsPerSection; i++) {
+            const localT = i / segsPerSection;
+            const t = sec.startT + localT * secLenT;
+            const px = hStr.x1 + t * len;
+            const py = calcSecWaveY(localT, 1);
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.shadowColor = sec.color;
+          ctx.shadowBlur = 10 + 18 * sec.glow;
+          ctx.strokeStyle = sec.glow > 0.2 ? sec.color : 'rgba(255, 224, 170, 0.65)';
+          ctx.lineWidth = 2.4 + sec.glow * 1.8;
+          ctx.stroke();
+          ctx.restore();
+
+          // Traveling harmonic vibration bead bounded within this section
+          const localPulseT = Math.max(0, Math.min(1, (sec.pulseT - sec.startT) / secLenT));
+          const pulseX = hStr.x1 + sec.pulseT * len;
+          const pulseY = calcSecWaveY(localPulseT, 1);
+          ctx.save();
+          const beadGrad = ctx.createRadialGradient(pulseX, pulseY, 1, pulseX, pulseY, 11);
+          beadGrad.addColorStop(0, '#ffffff');
+          beadGrad.addColorStop(0.45, sec.color);
+          beadGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = beadGrad;
+          ctx.beginPath();
+          ctx.arc(pulseX, pulseY, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // Section length & frequency readout centered in each divided section
+          const midX = hStr.x1 + (sec.startT + secLenT * 0.5) * len;
+          const secPct = Math.round(secLenT * 100);
+          const secHz = Math.round(getSectionFreq(hStr, sec));
+          ctx.save();
+          ctx.fillStyle = 'rgba(255, 240, 210, 0.72)';
+          ctx.font = '700 9.5px "Segoe UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${sec.label}: ${secPct}% • ${secHz} Hz`, midX, hStr.y - 12);
+          ctx.restore();
         }
-
-        // Main vibrating horizontal string
-        ctx.save();
-        ctx.beginPath();
-        for (let i = 0; i <= segs; i++) {
-          const t = i / segs;
-          const px = hStr.x1 + t * len;
-          const py = calcWaveY(t, 1);
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.shadowColor = hStr.note.color;
-        ctx.shadowBlur = 10 + 18 * hStr.glow;
-        ctx.strokeStyle = hStr.glow > 0.2 ? hStr.note.color : 'rgba(255, 224, 170, 0.65)';
-        ctx.lineWidth = 2.4 + hStr.glow * 1.8;
-        ctx.stroke();
-        ctx.restore();
-
-        // Traveling harmonic vibration bead along the string
-        const pulseX = hStr.x1 + hStr.pulseT * len;
-        const pulseY = calcWaveY(hStr.pulseT, 1);
-        ctx.save();
-        const beadGrad = ctx.createRadialGradient(pulseX, pulseY, 1, pulseX, pulseY, 12);
-        beadGrad.addColorStop(0, '#ffffff');
-        beadGrad.addColorStop(0.45, hStr.note.color);
-        beadGrad.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = beadGrad;
-        ctx.beginPath();
-        ctx.arc(pulseX, pulseY, 12, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
 
         // Visible Left & Right Endpoints (Rosewood bridge + brass collar + tuning peg)
         [hStr.x1, hStr.x2].forEach((ex, sideIdx) => {
