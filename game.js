@@ -289,8 +289,8 @@
     slideCooldown: 0,
     keysLabel,
     bridges: [
-      { id: 0, label: 'A', t: bAT, vel: 0, glow: 0, numKey: id * 2 + 1 },
-      { id: 1, label: 'B', t: bBT, vel: 0, glow: 0, numKey: id * 2 + 2 }
+      { id: 0, label: 'A', t: bAT, vel: 0, glow: 0, blocked: false, blockedTimer: 0, numKey: id * 2 + 1 },
+      { id: 1, label: 'B', t: bBT, vel: 0, glow: 0, blocked: false, blockedTimer: 0, numKey: id * 2 + 2 }
     ],
     sections: [
       { id: 0, label: 'L', startT: 0, endT: bAT, amp: 4, glow: 0.25, pulseT: bAT * 0.4, pulseDir: 1, color: note.color },
@@ -1132,7 +1132,10 @@
           }
         }
 
-        if (inputDir !== 0) {
+        if (inputDir !== 0 && br.blocked) {
+          br.vel = 0;
+          br.blockedTimer = 0.35;
+        } else if (inputDir !== 0) {
           br.vel += Math.sign(inputDir) * bridgeAccel * dt;
           br.vel = Math.max(-maxBridgeSpeed, Math.min(maxBridgeSpeed, br.vel));
         } else {
@@ -1146,6 +1149,8 @@
           movedAny = true;
         }
         br.glow = Math.max(0, br.glow - dt * 2.2);
+        br.blockedTimer = Math.max(0, (br.blockedTimer || 0) - dt);
+        br.blocked = false;
       }
 
       if (movedAny) {
@@ -1282,14 +1287,17 @@
                 sec.amp = Math.max(0.5, sec.amp * Math.exp(-12 * dt));
                 sec.glow = Math.max(0.05, sec.glow - dt * 3);
               }
-              // Interfere with any movable bridge near the dampener
+              // Collision detection between moving acoustic dampener and movable bridges
               for (const br of hStr.bridges) {
                 const bx = hStr.x1 + br.t * (hStr.x2 - hStr.x1);
-                if (Math.abs(d.x - bx) < d.r + BRIDGE_HALF_W + 18) {
+                if (Math.abs(d.x - bx) < d.r + BRIDGE_HALF_W + 8) {
                   hStr.dampened = true;
-                  br.vel *= 0.55;
-                  br.t += Math.sign(d.vx) * 0.14 * dt;
-                  syncStringSections(hStr);
+                  br.blocked = true;
+                  br.blockedTimer = 0.35;
+                  br.vel = 0;
+                  if (d.stunTimer <= 0 && Math.random() < 0.08) {
+                    spawnRing(bx, hStr.y, '#f43f5e', 44);
+                  }
                 }
               }
             }
@@ -1827,14 +1835,15 @@
           const bx = hStr.x1 + br.t * len;
           const by = hStr.y;
           const isSelected = hStr.id === activeBridgeIdx && br.id === activeBridgeSubIdx;
+          const isBlocked = br.blocked || br.blockedTimer > 0;
           ctx.save();
-          ctx.shadowColor = isSelected ? '#ffd166' : hStr.note.color;
-          ctx.shadowBlur = (isSelected ? 14 : 8) + 14 * br.glow;
+          ctx.shadowColor = isBlocked ? '#f43f5e' : isSelected ? '#ffd166' : hStr.note.color;
+          ctx.shadowBlur = (isBlocked ? 20 : isSelected ? 14 : 8) + 14 * br.glow;
 
           // Carved rosewood & brass pyramidal bridge
-          ctx.fillStyle = isSelected ? '#a84b26' : '#8c3d20';
-          ctx.strokeStyle = isSelected ? '#ffffff' : br.glow > 0.1 ? hStr.note.color : '#ffd166';
-          ctx.lineWidth = isSelected ? 2.4 : 1.8;
+          ctx.fillStyle = isBlocked ? '#7f1d1d' : isSelected ? '#a84b26' : '#8c3d20';
+          ctx.strokeStyle = isBlocked ? '#fb7185' : isSelected ? '#ffffff' : br.glow > 0.1 ? hStr.note.color : '#ffd166';
+          ctx.lineWidth = isBlocked || isSelected ? 2.4 : 1.8;
           ctx.beginPath();
           ctx.moveTo(bx, by - 14);
           ctx.lineTo(bx + 12, by + 13);
@@ -1851,10 +1860,14 @@
 
           // Live pitch & key control badge on each bridge
           ctx.shadowBlur = 0;
-          ctx.fillStyle = isSelected ? '#ffd166' : 'rgba(255, 235, 190, 0.92)';
+          ctx.fillStyle = isBlocked ? '#fda4af' : isSelected ? '#ffd166' : 'rgba(255, 235, 190, 0.92)';
           ctx.font = '700 10px "Segoe UI", sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(`#${br.numKey} • ${Math.round(getHorizontalStringFreq(hStr, br.id))} Hz`, bx, by - 21);
+          ctx.fillText(
+            isBlocked ? '✕ BLOCKED' : `#${br.numKey} • ${Math.round(getHorizontalStringFreq(hStr, br.id))} Hz`,
+            bx,
+            by - 21
+          );
           ctx.fillStyle = isSelected ? '#ffe599' : 'rgba(215, 195, 240, 0.72)';
           ctx.font = '600 9.5px "Segoe UI", sans-serif';
           ctx.fillText(isSelected ? '← / → • Space' : `Key ${br.numKey}`, bx, by + 24);
