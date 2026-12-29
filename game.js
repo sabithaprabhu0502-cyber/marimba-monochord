@@ -119,6 +119,15 @@
       osc2.stop(now + 0.18);
     }
 
+    playMarimbaArpeggio(baseFreq, intensity = 0.95) {
+      if (this.muted) return;
+      [1, 1.25, 1.5].forEach((mult, idx) => {
+        setTimeout(() => {
+          this.playMarimba(baseFreq * mult, intensity);
+        }, idx * 80);
+      });
+    }
+
     playString(freq, intensity = 0.8) {
       if (this.muted) return;
       this.init();
@@ -847,7 +856,9 @@
     // Check if dragged vertically to switch between rails (enforcing same-charge exclusion)
     for (const rail of horizontalStrings) {
       if (Math.abs(pos.y - rail.y) < 26 && rail.id !== draggedNode.stringIdx) {
-        assignNodeToRail(draggedNode, rail.id);
+        if (assignNodeToRail(draggedNode, rail.id)) {
+          sound.playMarimba(rail.note.freq, 0.7);
+        }
         break;
       }
     }
@@ -856,10 +867,19 @@
     if (curRail) {
       draggedNode.t = (pos.x - curRail.x1) / (curRail.x2 - curRail.x1);
       resolveMonochordCollisions();
+      if (draggedNode.hitCooldown <= 0) {
+        const noteIdx = Math.max(0, Math.min(SCALE.length - 1, Math.floor(draggedNode.t * SCALE.length)));
+        sound.playMarimba(SCALE[noteIdx].freq, 0.42);
+        draggedNode.hitCooldown = 0.12;
+      }
     }
   });
 
   window.addEventListener('pointerup', () => {
+    if (draggedNode && gameState === 'playing') {
+      const noteIdx = Math.max(0, Math.min(SCALE.length - 1, Math.floor(draggedNode.t * SCALE.length)));
+      sound.playMarimba(SCALE[noteIdx].freq, 0.65);
+    }
     draggedNode = null;
   });
 
@@ -983,8 +1003,8 @@
           sec.glow = Math.max(sec.glow, 0.7);
         }
         if (hStr.slideCooldown <= 0) {
-          sound.playString(getHorizontalStringFreq(hStr), 0.35);
-          hStr.slideCooldown = 0.14;
+          sound.playMarimba(getHorizontalStringFreq(hStr), 0.42);
+          hStr.slideCooldown = 0.13;
         }
       }
 
@@ -1019,7 +1039,7 @@
         ratioChallenge.matched = true;
         ratioChallenge.celebrateTimer = 1.6;
         const bx = activeStr.x1 + activeStr.bridgeT * (activeStr.x2 - activeStr.x1);
-        sound.playMarimba(getHorizontalStringFreq(activeStr), 1.15);
+        sound.playMarimbaArpeggio(getHorizontalStringFreq(activeStr), 1.0);
         spawnRing(bx, activeStr.y, '#38d399', 110);
         spawnBurst(bx, activeStr.y, '#38d399', 16);
         const bonus = gameMode === 'performance' ? 250 * combo : 250;
